@@ -15,7 +15,9 @@ private:
     sf::RenderWindow window;
     sf::View hud, camera;
     sf::Font font;
-    sf::Texture background, hit;
+    sf::Texture hit;
+    std::array<sf::Texture,4> background;
+    void backdrop(sf::RenderTarget& target);
     std::array<sf::Texture, 3> tiles;
     std::array<sf::Texture, 2> food;
     using Sheets = std::array<sf::Texture, 4>;

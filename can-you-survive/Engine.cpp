@@ -15,7 +15,14 @@ Engine::Engine()
 {
     if (!font.loadFromFile("fonts/KOMIKAP_.ttf"))
         throw std::runtime_error("Missing or invalid font - fonts/KOMIKAP_.ttf");
-    load(background, "menu", 1920, 1080);
+    // The Windows software OpenGL driver can cap textures at 1024 pixels.
+    // Upload the original painting in four pieces without resampling it.
+    sf::Image painting;
+    if (!painting.loadFromFile("graphics/menu.png") || painting.getSize() != sf::Vector2u(1920,1080))
+        throw std::runtime_error("Missing or invalid image - graphics/menu.png");
+    for (int i = 0; i < 4; ++i)
+        if (!background[i].loadFromImage(painting, {(i%2)*960, (i/2)*540, 960, 540}))
+            throw std::runtime_error("Cannot display graphics/menu.png on this OpenGL driver");
     load(hit, "attack", 384, 64);
     load(tiles[0], "snow", 256, 256);
     load(tiles[1], "ice", 256, 256);

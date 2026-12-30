@@ -26,9 +26,18 @@ void Engine::label(sf::RenderTarget& target, const std::string& value, float x, 
     target.draw(text);
 }
 
+void Engine::backdrop(sf::RenderTarget& t)
+{
+    for (int i = 0; i < 4; ++i) {
+        sf::Sprite part(background[i]);
+        part.setPosition((i%2)*960.f, (i/2)*540.f);
+        t.draw(part);
+    }
+}
+
 void Engine::pageArt(sf::RenderTarget& t)
 {
-    t.draw(sf::Sprite(background));
+    backdrop(t);
     if (page == Page::Menu) {
         box(t, 1110, 170, 660, 738, Ink);
         box(t, 1110, 170, 660, 7, Mint);
@@ -96,7 +105,7 @@ void Engine::ending(sf::RenderTarget& t)
     const auto& first = world.winters.front();
     const auto& p = run.player;
     bool survived = run.phase == Phase::Survived;
-    t.draw(sf::Sprite(background));
+    backdrop(t);
     box(t, 0, 0, 1920, 1080, Color(6,23,48,222));
     std::string title = survived ? "You survived. Your home didn't." :
         "You made it to winter " + to_string(run.year) + ".";

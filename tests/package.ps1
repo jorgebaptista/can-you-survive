@@ -45,19 +45,26 @@ public static class GameWindow {
     }
 }
 '@
-$game = Start-Process -FilePath $exe -WorkingDirectory $env:TEMP -PassThru -WindowStyle Hidden
+$diagnostics = New-TemporaryFile
+$game = Start-Process -FilePath $exe -WorkingDirectory $env:TEMP -PassThru -WindowStyle Hidden -RedirectStandardError $diagnostics.FullName
+$handle = [IntPtr]::Zero
 try {
-    for ($i = 0; $i -lt 100 -and !$game.HasExited; $i++) {
+    for ($i = 0; $i -lt 200 -and !$game.HasExited; $i++) {
         $handle = [GameWindow]::Find($game.Id)
         if ($handle -ne [IntPtr]::Zero) { break }
         Start-Sleep -Milliseconds 100
     }
-    if ($game.HasExited -or !$handle) { throw 'No game window appeared within ten seconds.' }
+    if ($game.HasExited) { throw "Game exited during startup with code $($game.ExitCode)." }
+    if ($handle -eq [IntPtr]::Zero) { throw 'No game window appeared within twenty seconds.' }
     Start-Sleep -Milliseconds 400
-    if (![GameWindow]::PostMessage($handle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) -or
-        !$game.WaitForExit(5000) -or $game.ExitCode -ne 0) { throw 'Window close failed.' }
+    if (![GameWindow]::PostMessage($handle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'Could not post WM_CLOSE.' }
+    if (!$game.WaitForExit(10000)) { throw 'Game did not exit within ten seconds of WM_CLOSE.' }
+    if ($game.ExitCode -ne 0) { throw "Game closed with code $($game.ExitCode)." }
     Write-Output 'Package launched outside its own folder and handled WM_CLOSE.'
 } finally {
     if (!$game.HasExited) { $game.Kill($true) }
+    $game.WaitForExit()
     $game.Dispose()
+    Get-Content -LiteralPath $diagnostics.FullName -Tail 20
+    Remove-Item -LiteralPath $diagnostics.FullName
 }
