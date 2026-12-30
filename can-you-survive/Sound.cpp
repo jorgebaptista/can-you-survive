@@ -1,0 +1,49 @@
+#include "Engine.h"
+#ifdef _WIN32
+#define NOMINMAX
+#include <windows.h>
+#include <mmsystem.h>
+#include <cmath>
+#include <cstring>
+
+namespace {
+// Short original sweeps and noise bursts in 8-bit mono PCM. PlaySound needs
+// the complete buffer to remain alive until asynchronous playback finishes.
+using Clip = std::array<unsigned char, 44 + 3200>;
+Clip effect(float hz, float sweep, float noise)
+{
+    Clip data{};
+    auto put = [&](int i, unsigned v, int bytes) {
+        while (bytes--) { data[i++] = static_cast<unsigned char>(v); v >>= 8; }
+    };
+    std::memcpy(data.data(), "RIFF", 4);
+    put(4, unsigned(data.size())-8, 4);
+    std::memcpy(data.data()+8, "WAVEfmt ", 8);
+    put(16,16,4); put(20,1,2); put(22,1,2);
+    put(24,16000,4); put(28,16000,4); put(32,1,2); put(34,8,2);
+    std::memcpy(data.data()+36, "data", 4);
+    put(40,3200,4);
+    std::mt19937 rng(42);
+    for (int i = 0; i < 3200; ++i) {
+        float t = i/16000.f;
+        float value = std::sin(6.283185f*t*(hz + sweep*t))
+                    + noise*std::uniform_real_distribution<float>(-1,1)(rng);
+        data[44+i] = static_cast<unsigned char>(128 + 34*value*std::exp(-21*t));
+    }
+    return data;
+}
+}
+#endif
+
+void Engine::sound(Cue cue)
+{
+#ifdef _WIN32
+    static const std::array<Clip,5> clips{
+        effect(510,1400,.2f), effect(105,-190,1.8f), effect(350,-420,.1f),
+        effect(170,-230,.1f), effect(230,520,.5f)
+    };
+    if (cue != Cue::None)
+        PlaySoundA(reinterpret_cast<const char*>(clips.at(int(cue)-1).data()), nullptr,
+                   SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+#endif
+}

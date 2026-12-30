@@ -1,28 +1,27 @@
 #pragma once
-#ifndef TILEMAP_H
-#define TILEMAP_H
 #include "Tile.h"
-#include <iostream>
-#include <fstream>
+#include <istream>
+#include <string>
 
-using namespace sf;
-
-class Tilemap
-{
+class Tilemap {
 public:
-	Tilemap(int y);
-
-	std::vector<std::vector<Tile*>> getMap();
-
-	//void LoadMap();
-
-	void ChangeTileTerrain(int x, int y, Tile::terrainType terrain);
-
-	Vector2f getMapBounds();
-
-protected:
-	std::vector<std::vector<Tile*>> map;
-
-	Vector2f m_bounds;
+    static constexpr int Side = 30;
+    explicit Tilemap(int year = 1);
+    Tilemap(std::istream& input, const std::string& file);
+    static bool contains(Cell p);
+    Terrain& at(Cell p);
+    Terrain at(Cell p) const;
+    int snowCount() const;
+    std::vector<Cell> matching(Terrain type) const;
+private:
+    std::array<Terrain, Side * Side> tiles{};
 };
-#endif
+
+struct Spawns {
+    Cell player;
+    std::vector<Cell> enemies;
+};
+
+// Object files can describe a smaller rectangle than the terrain.
+Spawns readSpawns(std::istream& input);
+Spawns loadSpawns();

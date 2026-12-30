@@ -1,98 +1,101 @@
 #include "Engine.h"
+#include <algorithm>
+#include <cmath>
 
-void Engine::draw()
+void Engine::mapArt(sf::RenderTarget& t, const Tilemap& grid, Point top, int size, bool live)
 {
-	//Draw for MENU
+    const float s = float(size), edge = s*Tilemap::Side;
+    box(t,top.x-6,top.y-6,edge+12,edge+12,sf::Color(9,31,54));
+    const sf::Color colors[] = {{245,253,255}, {85,179,211}, {27,71,112}};
+    sf::VertexArray mesh(sf::Quads);
+    for (int y = 0; y < Tilemap::Side; ++y) {
+        for (int x = 0; x < Tilemap::Side; ++x) {
+            auto c = colors[int(grid.at({x,y}))];
+            Point p = top + Point(x*s,y*s);
+            for (Point d : {Point{}, Point{s,0}, Point{s,s}, Point{0,s}}) mesh.append({p+d,c});
+        }
+    }
+    t.draw(mesh);
+    auto mark = [&](Cell p, float radius, sf::Color color) {
+        Point v = top + (Point(p) + Point(.5f,.5f))*s;
+        box(t,v.x-radius-2,v.y-radius-2,2*radius+4,2*radius+4,sf::Color(10,34,51));
+        box(t,v.x-radius,v.y-radius,2*radius,2*radius,color);
+    };
+    if (live) {
+        for (auto f : session->fish) mark(f.cell, 3, sf::Color(255,164,92));
+        mark(session->player.cell(), 5, sf::Color(255,244,76));
+    } else mark(world.spawns.player, 10, sf::Color(255,198,62));
+}
 
-	if (m_State == GameState::MENU)
-	{
-		m_Window.clear(Color(0, 0, 0)); // clear the m_Window
-		m_Window.setView(m_HudView);
-		m_Window.draw(background);
-		m_Window.draw(playText);
+void Engine::landscape(sf::RenderTarget& t)
+{
+    auto& run = *session;
+    auto pos = run.player.position();
+    const float farEdge = (Tilemap::Side-.5f)*TileSize;
+    camera.setCenter(std::clamp(pos.x, 896.f, farEdge-960),
+                     std::clamp(pos.y, 416.f, farEdge-480));
+    t.setView(camera);
+    auto top = camera.getCenter() - camera.getSize()/2.f;
+    sf::Sprite tile;
+    tile.setOrigin(128,128);
+    tile.setScale(.5f,.5f);
+    for (int y = 0; y < Tilemap::Side; ++y) {
+        for (int x = 0; x < Tilemap::Side; ++x) {
+            Point p = center({x,y});
+            if (p.x+64 < top.x || p.x-64 > top.x+1920 || p.y+64 < top.y || p.y-64 > top.y+960) continue;
+            tile.setTexture(tiles[int(run.map.at({x,y}))], true);
+            tile.setPosition(p);
+            t.draw(tile);
+        }
+    }
+    for (Fish f : run.fish) {
+        sf::Sprite sprite(food[f.sea]);
+        sprite.setOrigin(10,10);
+        sprite.setScale(2.6f,2.6f);
+        sprite.setPosition(center(f.cell));
+        t.draw(sprite);
+    }
+    auto bear = [&](const PolarBear& b, const Sheets& sheets) {
+        int frame = b.remaining ? run.ticks / 12 % 6 : 0;
+        sf::Sprite sprite(sheets[b.direction], {64*frame,0,64,64});
+        sprite.setPosition(b.position());
+        sprite.setOrigin(32,32);
+        sprite.setScale(1.35f,1.35f);
+        t.draw(sprite);
+        if (b.hit) {
+            sprite.setTexture(hit);
+            sprite.setTextureRect({64*((30-b.hit)/5),0,64,64});
+            t.draw(sprite);
+        }
+    };
+    int target = run.targetIndex();
+    for (int i = 0; i < int(run.enemies.size()); ++i) {
+        auto& b = run.enemies[i];
+        bear(b,rivals);
+        auto p = b.position();
+        if (b.health < b.maxHealth || i == target) {
+            box(t,p.x-42,p.y-48,84,10,sf::Color(21,46,68));
+            box(t,p.x-42,p.y-48,84.f*b.health/b.maxHealth,10,sf::Color(243,96,98));
+        }
+        if (b.windup || i == target) {
+            box(t,p.x-54,p.y+34,108,30,sf::Color(25,41,62));
+            box(t,p.x-54,p.y+34,108.f*b.windup/Enemy::Warning,30,sf::Color(183,54,49));
+            label(t,i == target ? "R   Hit" : "!",p.x,p.y+49,20,sf::Color::White,true);
+        }
+    }
+    bear(run.player,hero);
+    t.setView(hud);
+    if (run.dark()) box(t,0,120,1920,960,sf::Color(11,27,73,91));
+    // Keep the map in the opposite corner when the player approaches the edge.
+    mapArt(t,run.map,{pos.x-top.x > 1600 ? 34.f : 1706.f,866},6,true);
+    status(t);
+}
 
-	}
-
-	if (m_State == GameState::INTRO)
-	{
-		m_Window.clear(Color(0, 0, 0)); // clear the m_Window
-		m_Window.setView(m_HudView);
-		m_Window.draw(introText);
-	}
-	if (m_State == GameState::END) {
-		m_Window.clear(Color(0, 0, 0)); // clear the m_Window
-		m_Window.setView(m_HudView);
-		//Check if player level meets win condition
-		if (pPlayer->getLevel() > 6 && pPlayer->isAlive()) {
-			m_Window.draw(winText2);
-		}
-		else {
-			m_Window.draw(loseText);
-		}
-	}
-	//Draw for playing
-	if (m_State == GameState::PLAYING)
-	{
-		// Iterate through the polar bear list and draw each polar bear
-		for (iter = lpPolarBears.begin(); iter != lpPolarBears.end(); ++iter)
-		{
-			m_Window.draw((*iter)->getSprite());
-
-			if ((*iter)->isAttacked())
-			{
-				m_Window.draw((*iter)->getAttackedSprite());
-			}
-		}
-
-		// Iterate through the fish list and draw each fish
-		for (iterF = lpFish.begin(); iterF != lpFish.end(); ++iterF) 
-		{
-			m_Window.draw((*iterF)->getSprite());
-		}
-
-		// Iterate through the SEA fish list and draw each fish if they are active
-		for (iterSF = lpSeaFish.begin(); iterSF != lpSeaFish.end(); ++iterSF)
-		{
-			if ((*iterSF)->getActive()) m_Window.draw((*iterSF)->getSprite());
-		}
-
-		m_Window.setView(m_BlackoutView);
-		m_Window.draw(blackoutS);
-
-		stringstream fishString;
-		fishString << "Fish : " << pPlayer->getFish();
-		fishText1.setString(fishString.str());
-		fishText2.setString(fishString.str());
-
-		stringstream levelString;
-		levelString << "Level : " << pPlayer->getLevel();
-		levelText1.setString(levelString.str());
-		levelText2.setString(levelString.str());
-		//HUD view used for elements that don't move
-
-		stringstream yearString;
-		yearString << "Year : " << year;
-		yearText1.setString(yearString.str());
-		yearText2.setString(yearString.str());
-
-		//change view to m_HudView to set HUD graphics
-		m_Window.setView(m_HudView);
-		m_Window.draw(staminaBar);
-		m_Window.draw(healthBar);
-		m_Window.draw(fishText1);
-		m_Window.draw(fishText2);
-		m_Window.draw(levelText1);
-		m_Window.draw(levelText2);
-		m_Window.draw(healthText1);
-		m_Window.draw(healthText2);
-		m_Window.draw(staminaText1);
-		m_Window.draw(staminaText2);
-		m_Window.draw(yearText1);
-		m_Window.draw(yearText2);
-
-		if (pause == true) {
-			m_Window.draw(pauseText1);
-			m_Window.draw(pauseText2);
-		}
-	}
+void Engine::draw(sf::RenderTarget& t)
+{
+    t.clear(sf::Color(6,21,38));
+    t.setView(hud);
+    if (page != Page::Game) pageArt(t);
+    else if (session->phase == Phase::Survived || session->phase == Phase::Lost) ending(t);
+    else landscape(t);
 }
