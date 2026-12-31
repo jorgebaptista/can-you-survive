@@ -35,27 +35,30 @@ int routeStep(const Run& run, Strategy strategy, GoalTest goal)
     return -1;
 }
 
-// Secure one meal, then return to snow.
+// Feed both bears, then return to snow.
 inline int winterMove(Run& run, Strategy strategy)
 {
     if (run.player.stamina < 70 && run.player.fish) run.eat();
     if (run.player.remaining) return -1;
-    if (run.dark() && run.player.fed() && run.terrain() == Terrain::Snow) return HibernateAction;
+    if (run.dark() && run.familyFed() && run.terrain() == Terrain::Snow) return HibernateAction;
     if (strategy == Strategy::Stationary) return -1;
     const bool fishing = strategy == Strategy::Cautious;
     auto food = [=](Fish f){ return f.sea == fishing; };
-    if ((!fishing || !run.player.fed()) && std::any_of(run.fish.begin(), run.fish.end(), food)) {
+    if ((!fishing || !run.familyFed()) && std::any_of(run.fish.begin(), run.fish.end(), food)) {
         int move = routeStep(run, strategy, [&](Cell p){
             return std::any_of(run.fish.begin(), run.fish.end(),
                 [&](Fish f){ return food(f) && f.cell == p; });
         });
         if (move >= 0) return move;
     }
-    if (run.player.fed()) {
+    if (run.familyFed()) {
         if (!fishing && run.targetIndex() >= 0) run.attack();
         if (run.terrain() == Terrain::Snow) return -1;
         return routeStep(run, strategy, [&](Cell p){ return run.map.at(p) == Terrain::Snow; });
     }
+    // Wait for the next catch on solid ground so the cub can rest.
+    if (fishing && run.terrain() == Terrain::Water)
+        return routeStep(run, strategy, [&](Cell p){ return run.map.at(p) != Terrain::Water; });
     if (fishing || run.enemies.empty()) return -1;
     if (run.targetIndex() >= 0) {
         run.attack();
@@ -77,16 +80,16 @@ inline int nextMove(Run& run, Strategy strategy = Strategy::Fish)
     if (run.player.stamina < 70 && run.player.fish) run.eat();
     int move = -1;
     if (!run.player.remaining) {
-        if (run.dark() && run.player.fed() && run.terrain() == Terrain::Snow) {
+        if (run.dark() && run.familyFed() && run.terrain() == Terrain::Snow) {
             return HibernateAction;
         }
         Cell here = run.player.cell(), goal = run.nearestSnow();
-        if (((strategy == Strategy::Fight && !run.player.fed()) ||
+        if (((strategy == Strategy::Fight && !run.familyFed()) ||
              (strategy == Strategy::Mixed && run.targetIndex() >= 0 && !run.dark() && run.player.health >= 40))
              && !run.enemies.empty()) {
             goal = run.enemies.front().cell();
             if (run.targetIndex() >= 0) goal = here;
-        } else if ((!run.dark() || !run.player.fed()) && !run.fish.empty()) {
+        } else if ((!run.dark() || !run.familyFed()) && !run.fish.empty()) {
             auto cost = [&](Cell p) { return std::abs(p.x-here.x) + std::abs(p.y-here.y); };
             goal = std::min_element(run.fish.begin(), run.fish.end(),
                 [&](Fish a, Fish b){ return cost(a.cell) < cost(b.cell); })->cell;

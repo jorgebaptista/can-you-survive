@@ -24,6 +24,14 @@ public:
     Phase phase = Phase::Playing;
     int year = 1, ticks = 0;
     Player player;
+    PolarBear cub;
+    bool cubFed = false;
+    bool familyFed() const { return cubFed && player.fed(); }
+    // A crossing of up to two tiles at walking speed is within the cub's reach.
+    bool carrying() const { return swimTicks > Hz; }
+    // Compress the trail on landing so the cub comes ashore alongside the adult.
+    bool landing() const;
+    float carryBlend() const { return float(liftTicks) / LiftTime; }
     Tilemap map;
     std::vector<Enemy> enemies;
     std::vector<Fish> fish;
@@ -49,6 +57,8 @@ private:
     const World& world;
     std::mt19937 random;
     int attackWait = 0, eatWait = 0, noticeTime = 0, dangerWait = 0;
+    static constexpr int LiftTime = Hz / 4;
+    int swimTicks = 0, liftTicks = 0;
     std::vector<int> returns;
     void tell(const std::string& text, Cue sound);
     void beginYear(Cell home);

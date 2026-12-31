@@ -12,7 +12,7 @@ World::World()
 }
 
 Run::Run(const World& data, unsigned seed)
-    : player(data.spawns.player), map(data.winters.front()), world(data), random(seed)
+    : player(data.spawns.player), cub(data.spawns.player), map(data.winters.front()), world(data), random(seed)
 {
     beginYear(player.cell());
 }
@@ -52,6 +52,10 @@ void Run::beginYear(Cell home)
     player.origin = player.target = home;
     player.remaining = player.hit = 0;
     if (terrain() != Terrain::Snow) player.origin = player.target = nearestSnow();
+    cub = PolarBear(player.origin);
+    cub.direction = player.direction;
+    cubFed = false;
+    swimTicks = liftTicks = 0;
     for (Cell p : world.spawns.enemies) {
         if (year == 1 && vacant(p) && map.at(p) != Terrain::Water) enemies.emplace_back(p, year);
         else spawnEnemy();
@@ -66,7 +70,7 @@ void Run::pause()
 
 bool Run::canRest() const
 {
-    return phase == Phase::Playing && !dark() && player.fed() && !player.remaining &&
+    return phase == Phase::Playing && !dark() && familyFed() && !player.remaining &&
            terrain() == Terrain::Snow && player.stamina > RestThreshold && targetIndex() < 0;
 }
 
@@ -79,7 +83,7 @@ bool Run::shelterWillMelt() const
 std::string Run::winterHint() const
 {
     if (!dark()) return "Night in " + std::to_string((Dusk - ticks + Hz - 1) / Hz) + "s";
-    if (!player.fed()) return "Find food before winter";
+    if (!familyFed()) return cubFed ? "Find your meal" : "Find two meals";
     if (terrain() != Terrain::Snow) return "Find white snow";
     if (player.remaining) return "Stop on white snow";
     return "Q   Hibernate";
@@ -88,9 +92,9 @@ std::string Run::winterHint() const
 void Run::hibernate()
 {
     if (phase != Phase::Playing) return;
-    if (!dark() || !player.fed() || player.remaining || terrain() != Terrain::Snow) {
+    if (!dark() || !familyFed() || player.remaining || terrain() != Terrain::Snow) {
         if (dark()) tell(winterHint(), Cue::Blocked);
-        else if (!player.fed()) tell("Find a meal first", Cue::Blocked);
+        else if (!familyFed()) tell(cubFed ? "Find one more meal" : "Find food for two", Cue::Blocked);
         else if (player.remaining || terrain() != Terrain::Snow) tell("Rest on white snow", Cue::Blocked);
         else if (targetIndex() >= 0) tell("A rival is too close", Cue::Blocked);
         else tell("Too tired to rest safely", Cue::Blocked);
@@ -193,7 +197,7 @@ void Run::moveEnemy(Enemy& bear)
     }
     for (int dir : order) {
         Cell p = bear.origin + Directions[dir];
-        if (!vacant(p)) continue;
+        if (!vacant(p) || cub.occupies(p)) continue;
         // Preserve at least one escape route for a stationary player.
         if (distance(p, player.cell()) == 1) {
             int exits = 0;
@@ -238,10 +242,21 @@ void Run::updateFood()
 {
     fish.erase(std::remove_if(fish.begin(), fish.end(), [&](Fish f) {
         if (player.cell() != f.cell) return false;
-        f.collect(player);
-        tell(f.sea ? "Fish stored   E to eat" : "Meal eaten", Cue::Catch);
+        f.collect(player, !cubFed);
+        if (!cubFed) {
+            cubFed = true;
+            tell("Cub fed   /   Find your meal", Cue::Catch);
+        } else {
+            tell(f.sea ? "Fish stored   /   E to eat" : "Meal eaten", Cue::Catch);
+        }
         return true;
     }), fish.end());
+}
+
+bool Run::landing() const
+{
+    return player.remaining && map.at(player.origin) == Terrain::Water &&
+           map.at(player.target) != Terrain::Water;
 }
 
 void Run::tick(int direction)
@@ -252,12 +267,30 @@ void Run::tick(int direction)
     if (attackWait) --attackWait;
     if (eatWait) --eatWait;
     if (dangerWait) --dangerWait;
-    if (direction >= 0 && direction < 4 && !player.remaining && vacant(player.origin + Directions[direction]))
+    auto follow = [&] {
+        for (int d = 0; d < 4; ++d)
+            if (cub.origin + Directions[d] == player.origin) cub.step(d, Hz/2);
+    };
+    if (direction >= 0 && direction < 4 && !player.remaining && vacant(player.origin + Directions[direction])) {
+        // Follow the last completed step, including corners and reversals.
         player.step(direction, Hz/2);
+        follow();
+    }
+    const bool ashore = player.remaining == 1 && landing();
     player.advance();
+    cub.advance();
     updateTerrain();
+    if (ashore) {
+        cub.origin = cub.target = player.origin;
+        cub.direction = player.direction;
+    }
+    // Ice can also melt under the cub while the adult is still on snow.
+    if (!player.remaining && !cub.remaining && terrain() != Terrain::Water &&
+        map.at(cub.origin) == Terrain::Water) follow();
     updateFood();
-    player.drain(terrain());
+    swimTicks = terrain() == Terrain::Water ? swimTicks + 1 : 0;
+    liftTicks = std::clamp(liftTicks + (carrying() ? 1 : -1), 0, LiftTime);
+    player.drain(terrain(), carrying());
     if (!returns.empty() && ticks >= returns.front()) {
         spawnEnemy();
         returns.erase(returns.begin());

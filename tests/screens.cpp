@@ -45,6 +45,10 @@ struct Playtest {
         releaseQ();
         rest.player.fish = 1;
         pressQ();
+        if (e.resting) throw std::runtime_error("Rested with a hungry cub");
+        releaseQ();
+        rest.cubFed = true;
+        pressQ();
         e.tick();
         if (rest.ticks != 6) throw std::runtime_error("Rest did not advance");
         capture("rest");
@@ -87,6 +91,7 @@ struct Playtest {
             e.reset();
             auto& step = *e.session;
             step.enemies.clear();
+            step.cubFed = true;
             step.player.fish = 1;
             step.map.at(step.player.cell() + Directions[3]) = Terrain::Snow;
             pressQ();
@@ -168,7 +173,7 @@ struct Playtest {
                     if (!retry && attempt.year == 10) capture("wake");
                     e.key(K::Space);
                 }
-                int move = nextMove(attempt);
+                int move = nextMove(attempt, Strategy::Cautious);
                 if (move == HibernateAction) {
                     e.draw(t);
                     t.display();
@@ -185,9 +190,10 @@ struct Playtest {
                 e.queued = move;
                 e.tick();
                 if (step % 60 == 0) { e.draw(t); t.display(); }
-                if (!retry && attempt.year == 7) {
-                    if (attempt.ticks == 840) capture("journey");
-                    if (record && attempt.ticks >= 720 && attempt.ticks < 1080 && attempt.ticks % 4 == 0) {
+                if (!retry && attempt.year == 9) {
+                    if (attempt.ticks == 360) capture("journey");
+                    if (attempt.ticks == 810) capture("carry");
+                    if (record && attempt.ticks >= 612 && attempt.ticks < 972 && attempt.ticks % 4 == 0) {
                         e.draw(t);
                         t.display();
                         auto pixels = t.getTexture().copyToImage();

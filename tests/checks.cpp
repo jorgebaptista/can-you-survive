@@ -44,9 +44,11 @@ void scenarios()
     staminaChecks();
     Run game(world, 7);
     game.player.origin = game.player.target = {29,29};
+    game.cub.origin = game.cub.target = game.player.origin;
     game.tick(1);
     game.tick(3);
     CHECK(game.player.target == Cell(29,29));
+    CHECK(game.cub.target == game.player.origin && !game.cub.remaining);
     game.tick(0);
     game.pause();
     for (int i = 0; i < 120; ++i) game.tick();
@@ -100,12 +102,22 @@ void scenarios()
         CHECK(run.year == 1 && run.ticks == 0 && run.player.fish == 0);
         for (int y = 1; y <= Years; ++y) {
             CHECK(run.terrain() == Terrain::Snow && run.year == y);
+            CHECK(!run.cubFed && !run.player.fed() && !run.familyFed() && !run.carrying());
+            CHECK(run.cub.origin == run.player.cell() && run.cub.target == run.player.cell() && !run.cub.remaining);
             if (y > 1) run.pause();
             run.ticks = Run::Dusk;
-            run.player.fish = 0;
             run.hibernate();
             CHECK(run.phase == Phase::Playing);
             run.player.fish = 1;
+            CHECK(!run.familyFed());
+            run.hibernate();
+            CHECK(run.phase == Phase::Playing && run.year == y);
+            run.player.fish = 0;
+            run.cubFed = true;
+            run.hibernate();
+            CHECK(run.phase == Phase::Playing);
+            run.player.fish = 1;
+            CHECK(run.familyFed());
             const auto bed = run.player.cell();
             const auto expected = run.springSnow();
             CHECK(run.shelterWillMelt() == (bed != expected));
@@ -129,7 +141,7 @@ bool play(const World& world, unsigned seed, Strategy strategy, const char* name
         else {
             ++elapsed;
             if (move < 0 && !run.player.remaining && !run.dark() &&
-                run.player.fed() && run.terrain() == Terrain::Snow) ++waiting;
+                run.familyFed() && run.terrain() == Terrain::Snow) ++waiting;
             int meals = run.player.meals;
             run.tick(move);
             drops += run.player.meals - meals; // Stored fish are eaten in nextMove.
@@ -158,6 +170,97 @@ bool play(const World& world, unsigned seed, Strategy strategy, const char* name
     return run.phase == Phase::Survived;
 }
 
+void familyMeals(const World& world)
+{
+    Run run(world, 7);
+    run.enemies.clear();
+    run.player.stamina = 50;
+    run.player.fish = 1;
+    CHECK(!run.canRest());
+    run.player.fish = 0;
+    const Cell home = run.player.cell();
+    const Cell water = home + Directions[3];
+    run.map.at(water) = Terrain::Water;
+    run.fish.push_back({water, true});
+    for (int i = 0; i < Hz/2; ++i) run.tick(3);
+    CHECK(run.fish.empty() && run.cubFed && !run.player.fed() && !run.familyFed());
+    CHECK(run.player.caught == 1 && run.player.xp == Player::FishXP);
+    CHECK(run.player.meals == 0 && run.player.fish == 0 && run.player.stamina < 50);
+
+    for (int i = 0; i < Hz/2; ++i) run.tick(2);
+    CHECK(run.player.cell() == home && !run.canRest());
+    run.fish.push_back({water, true});
+    for (int i = 0; i < Hz/2; ++i) run.tick(3);
+    CHECK(run.familyFed() && run.player.caught == 2 && run.player.fish == 1);
+    CHECK(run.player.meals == 0 && run.player.xp == Player::FishXP);
+    run.eat();
+    CHECK(run.player.meals == 1 && run.player.fish == 0 && run.player.xp == 2 * Player::FishXP);
+    for (int i = 0; i < Hz/2; ++i) run.tick(2);
+    CHECK(run.canRest() && run.cub.cell() == home);
+    // A thaw while waiting must not leave the cub floating behind.
+    run.map.at(water) = Terrain::Snow;
+    for (int i = 0; i < Hz/2; ++i) run.tick(3);
+    CHECK(run.cub.cell() == home);
+    run.map.at(home) = Terrain::Water;
+    for (int i = 0; i <= Hz/2; ++i) run.tick();
+    CHECK(run.cub.cell() == run.player.cell() && !run.cub.remaining);
+    run.ticks = Run::Dusk;
+    run.hibernate();
+    CHECK(run.phase == Phase::Waking && run.year == 2 && !run.cubFed && !run.familyFed());
+    CHECK(run.cub.cell() == run.player.cell() && !run.cub.remaining);
+}
+
+void swimmingTurns(const World& world)
+{
+    Run run(world, 7);
+    run.enemies.clear();
+    run.map.at(run.player.cell()) = Terrain::Water;
+    for (int direction : {3, 1, 2, 0}) {
+        const Cell from = run.player.cell();
+        const Cell behind = run.cub.cell();
+        run.map.at(from + Directions[direction]) = Terrain::Water;
+        for (int i = 0; i < Hz/2; ++i) {
+            run.tick(direction);
+            CHECK(run.carrying() == (run.ticks > Hz));
+            CHECK(run.cub.target == from);
+            if (behind != from) {
+                CHECK(run.cub.remaining == run.player.remaining);
+                CHECK(run.cub.duration == run.player.duration);
+                if (run.cub.remaining) CHECK(run.cub.origin == behind);
+            }
+            if (run.ticks == Hz || run.ticks == Hz + 1) {
+                const int ticks = run.ticks, stamina = run.player.stamina;
+                const auto position = run.cub.position();
+                run.pause();
+                for (int j = 0; j < Hz; ++j) run.tick(3);
+                CHECK(run.ticks == ticks && run.player.stamina == stamina);
+                CHECK(run.cub.position() == position && run.carrying() == (ticks > Hz));
+                run.pause();
+            }
+        }
+        CHECK(run.player.cell() == from + Directions[direction] && run.cub.cell() == from);
+        if (run.ticks == Hz) CHECK(run.player.stamina == 100 - 16);
+    }
+    CHECK(run.player.stamina == 100 - 16 - 24);
+    CHECK(run.carryBlend() == 1.f);
+    run.map.at(run.player.cell() + Directions[3]) = Terrain::Snow;
+    for (int i = 0; i < Hz/2; ++i) run.tick(3);
+    CHECK(!run.carrying() && run.carryBlend() == 0.f && run.cub.cell() == run.player.cell());
+
+    for (Terrain land : {Terrain::Ice, Terrain::Snow}) {
+        run.map.at(run.player.cell()) = land;
+        run.tick();
+        CHECK(!run.carrying());
+        run.map.at(run.player.cell()) = Terrain::Water;
+        for (int i = 0; i < Hz; ++i) {
+            run.tick();
+            CHECK(!run.carrying());
+        }
+        run.tick();
+        CHECK(run.carrying());
+    }
+}
+
 // A kill alone must not feed the hunter. Walk onto the drop even with a second rival nearby.
 void droppedMeal(const World& world)
 {
@@ -168,10 +271,17 @@ void droppedMeal(const World& world)
     run.enemies = {Enemy(drop, 1), Enemy(run.player.cell() + Directions[3], 1)};
     run.enemies.front().health = 1;
     run.attack();
-    CHECK(run.player.fights == 1 && !run.player.fed());
+    CHECK(run.player.fights == 1 && !run.cubFed && !run.player.fed());
     CHECK(run.fish.size() == 1 && !run.fish.front().sea && run.fish.front().cell == drop);
+    const int xp = run.player.xp;
     for (int i = 0; i < Hz / 2; ++i) run.tick(nextMove(run, Strategy::Hunter));
     CHECK(run.player.cell() == drop && run.fish.empty());
+    CHECK(run.cubFed && !run.familyFed() && run.player.xp == xp);
+    CHECK(run.player.meals == 0 && run.player.stamina <= 48);
+    CHECK(run.player.fish == 0 && run.player.caught == 0);
+    run.fish.push_back({drop, false});
+    run.tick();
+    CHECK(run.familyFed() && run.player.xp == xp);
     CHECK(run.player.meals == 1 && run.player.stamina > 50);
     CHECK(run.player.fish == 0 && run.player.caught == 0);
 }
@@ -180,6 +290,8 @@ int main() try {
     grids();
     scenarios();
     World world;
+    familyMeals(world);
+    swimmingTurns(world);
     droppedMeal(world);
     struct Policy { Strategy strategy; const char* name; };
     const Policy policies[] = {

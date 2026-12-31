@@ -30,6 +30,9 @@ async function check(browser) {
     window.tileOrigins = [];
     let newFrame = false;
     ctx.drawImage = function (image, ...args) {
+      // The cub uses the same bear sheet at a smaller scale on both platforms.
+      if (image.naturalWidth === 384 && args[6] < 64)
+        window.cubX = args[4] + args[6] / 2;
       if (newFrame && image.naturalWidth === 256 && image.naturalHeight === 256) {
         const { e, f } = this.getTransform();
         window.tileOrigins.push([e + args[4], f + args[5]]);
@@ -41,6 +44,7 @@ async function check(browser) {
     ctx.clearRect = function (...args) {
       if (this.canvas.id === "game") {
         window.labels = [];
+        window.cubX = null;
         newFrame = true;
       }
       return clearRect.apply(this, args);
@@ -70,6 +74,7 @@ async function check(browser) {
   for (const key of ["W", "A", "S", "D", "E", "R", "Q", "Space", "Esc", "M", "F"]) {
     assert.ok(help.split("\n").includes(key), "Missing keycap " + key);
   }
+  assert.match(help, /Your cub eats first/);
   assert.match(help, /Hold/);
   assert.match(help, /Tap/);
   assert.equal(help.split("\n").filter(label => label === "Q").length, 2);
@@ -82,10 +87,18 @@ async function check(browser) {
   await game.locator("#game").click({ position: { x: 700, y: 185 } });
   assert.match(await step(), /Your first winter/);
   await game.locator("#game").click({ position: { x: 420, y: 420 } });
-  assert.match(await step(), /Year 1 \/ 10/);
+  const start = await step();
+  assert.match(start, /Year 1 \/ 10/);
+  assert.match(start, /Need two meals/);
+  const beside = await game.evaluate(() => window.cubX);
+  assert.ok(Number.isFinite(beside), "Missing cub beside adult");
   for (const key of ["d", "s", "w", "a"]) {
     await page.keyboard.press(key);
     await step(5);
+    if (key === "d") {
+      const behind = await game.evaluate(() => window.cubX);
+      assert.ok(Number.isFinite(behind) && behind < beside, "Cub did not fall in behind");
+    }
   }
   await page.keyboard.down("s");
   await step(4);

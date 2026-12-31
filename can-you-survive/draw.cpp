@@ -107,6 +107,47 @@ void Engine::landscape(gfx::RenderTarget& t)
         }
     }
     home(t,center(world.spawns.player)+Point(-44,-40),14);
+    Point trail = run.cub.position();
+    if (run.landing()) {
+        const float progress = 1.f - float(run.player.remaining)/run.player.duration;
+        trail += (pos-trail)*progress;
+    }
+    const Point gap = pos-trail;
+    const float distance = std::hypot(gap.x,gap.y);
+    const float ride = run.carryBlend();
+    if (distance > 80 && ride < 1) {
+        const Point along = gap/distance, across(-along.y,along.x);
+        const float visibility = (1-ride)*std::min(1.f,(distance-80)/48);
+        const gfx::Color print(41,97,135,gfx::Uint8(115*visibility));
+        for (float side : {-1.f,1.f}) {
+            const Point paw = trail + gap*.46f + along*(side*10) + across*(side*6);
+            if (run.map.at(nearestCell(paw)) != Terrain::Snow) continue;
+            box(t,paw.x-4,paw.y-4,8,8,print);
+            for (float toe : {-4.f,0.f,4.f}) {
+                const Point p = paw + along*(toe == 0 ? 9.f : 7.f) + across*toe;
+                box(t,p.x-1.5f,p.y-1.5f,3,3,print);
+            }
+        }
+    }
+
+    // Let the cub pass beside its parent on reversals. Both axes meet at
+    // the same resting spot when the bears share a tile, even on the first step.
+    const float room = std::clamp((92-distance)/60,0.f,1.f);
+    const Point aside(std::max(0.f,50-std::abs(gap.x)),std::max(0.f,48-std::abs(gap.y)));
+    const Point walking = trail + aside*room;
+    const Point back = pos + Point(-12.f*Directions[run.player.direction].x,-36);
+    const float scale = .78f + .16f*(run.year-1)/(Years-1);
+    const int cubFrame = run.cub.remaining && ride < 1 ? run.ticks/5%6 : 0;
+    gfx::Sprite cub(hero[ride >= .5f ? run.player.direction : run.cub.direction],
+                    {64*cubFrame,0,64,64});
+    cub.setOrigin(32,32);
+    cub.setScale(scale,scale);
+    cub.setPosition(walking + (back-walking)*ride);
+    if (ride == 0) {
+        // A soft contact shadow keeps the small blue silhouette legible on ice.
+        box(t,walking.x-24*scale,walking.y+12*scale,48*scale,8*scale,gfx::Color(13,50,82,65));
+        t.draw(cub);
+    }
     for (Fish f : run.fish) {
         gfx::Sprite sprite(food[f.sea]);
         sprite.setOrigin(10,10);
@@ -129,6 +170,7 @@ void Engine::landscape(gfx::RenderTarget& t)
     };
     for (const auto& b : run.enemies) bear(b,rivals);
     bear(run.player,hero);
+    if (ride > 0) t.draw(cub);
 
     // Keep warnings above the hit animation and inside the camera.
     for (int i = 0; i < int(run.enemies.size()); ++i) {

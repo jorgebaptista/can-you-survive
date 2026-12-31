@@ -1,11 +1,12 @@
 #include "Fish.h"
 
-void Fish::collect(Player& player) const
+void Fish::collect(Player& player, bool forCub) const
 {
     if (sea) {
-        ++player.fish;
         ++player.caught;
-    } else {
+        if (forCub) player.xp += Player::FishXP;
+        else ++player.fish;
+    } else if (!forCub) {
         player.feed(player.maxStamina / 5);
     }
 }
