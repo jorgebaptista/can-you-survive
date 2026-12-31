@@ -1,10 +1,17 @@
 #include "Engine.h"
 #include <algorithm>
 
-using sf::Color;
+using gfx::Color;
 using std::to_string;
 
 namespace {
+#ifdef __EMSCRIPTEN__
+constexpr auto lastItem = "Fullscreen";
+constexpr auto screenKey = "F";
+#else
+constexpr auto lastItem = "Quit";
+constexpr auto screenKey = "F11";
+#endif
 const Color Ink(11, 33, 56, 235), Mint(125, 246, 220), Light(203, 229, 244), Sun(255,209,111);
 
 std::string bearing(Cell from, Cell to)
@@ -20,41 +27,45 @@ std::string bearing(Cell from, Cell to)
 }
 }
 
-void Engine::box(sf::RenderTarget& target, float x, float y, float w, float h, Color color)
+void Engine::box(gfx::RenderTarget& target, float x, float y, float w, float h, Color color)
 {
-    const sf::Vertex vertices[] = {{{x,y},color},{{x+w,y},color},
+    const gfx::Vertex vertices[] = {{{x,y},color},{{x+w,y},color},
                                    {{x+w,y+h},color},{{x,y+h},color}};
-    target.draw(vertices,4,sf::Quads);
+    target.draw(vertices,4,gfx::Quads);
 }
 
-void Engine::label(sf::RenderTarget& target, const std::string& value, float x, float y,
+void Engine::label(gfx::RenderTarget& target, const std::string& value, float x, float y,
                    unsigned size, Color color, bool middle)
 {
-    sf::Text text(value, font, size);
+#ifdef __EMSCRIPTEN__
+    target.label(value, x, y, size, color, middle);
+#else
+    gfx::Text text(value, font, size);
     text.setFillColor(color);
     const auto bounds = text.getLocalBounds();
     text.setOrigin(bounds.left + (middle ? bounds.width/2 : 0), bounds.top + bounds.height/2);
     text.setPosition(x, y);
     target.draw(text);
+#endif
 }
 
-void Engine::backdrop(sf::RenderTarget& t)
+void Engine::backdrop(gfx::RenderTarget& t)
 {
     for (int i = 0; i < 4; ++i) {
-        sf::Sprite part(background[i]);
+        gfx::Sprite part(background[i]);
         part.setPosition((i%2)*960.f, (i/2)*540.f);
         t.draw(part);
     }
 }
 
-void Engine::pageArt(sf::RenderTarget& t)
+void Engine::pageArt(gfx::RenderTarget& t)
 {
     backdrop(t);
     if (page == Page::Menu) {
         box(t, 1110, 170, 660, 738, Ink);
         box(t, 1110, 170, 660, 7, Mint);
         label(t, "Ten winters. One bear.", 1440, 259, 44, Mint, true);
-        const char* names[] = {"Play", "Our changing ice", "How to play", "Credits", "Quit"};
+        const char* names[] = {"Play", "Our changing ice", "How to play", "Credits", lastItem};
         for (int i = 0; i < 5; ++i) {
             float y = 371.f + i * 87;
             if (i == selection) box(t, 1150, y-38, 580, 76, Mint);
@@ -95,7 +106,7 @@ void Engine::pageArt(sf::RenderTarget& t)
                    "You need a meal each year. Sleep to level up.\n"
                    "Orange marks food. The yellow square is you.\n"
                    "Space   Pause or resume     Esc   Pause, then leave\n"
-                   "F11   Fullscreen     M   Sound";
+                   + std::string(screenKey) + "   Fullscreen     M   Sound";
         } else {
             title = "Made together";
             copy = "Programming\nDesmond Delaney  /  Jorge Baptista\n\n"
@@ -109,10 +120,10 @@ void Engine::pageArt(sf::RenderTarget& t)
         label(t, prompt, 720, 843, 36, Mint);
     }
     box(t, 1380, 990, 500, 60, Ink);
-    label(t, muted ? "M   Sound off     F11   Screen" : "M   Sound on     F11   Screen", 1630, 1020, 27, Light, true);
+    label(t, std::string(muted ? "M   Sound off     " : "M   Sound on     ") + screenKey + "   Screen", 1630, 1020, 27, Light, true);
 }
 
-void Engine::ending(sf::RenderTarget& t)
+void Engine::ending(gfx::RenderTarget& t)
 {
     const auto& run = *session;
     const auto& first = world.winters.front();
@@ -156,7 +167,7 @@ void Engine::ending(sf::RenderTarget& t)
     label(t, "Enter   Try again       /       Esc   Menu", 960, 992, 43, Mint, true);
 }
 
-void Engine::status(sf::RenderTarget& t)
+void Engine::status(gfx::RenderTarget& t)
 {
     const auto& run = *session;
     const auto& p = run.player;
@@ -244,7 +255,7 @@ void Engine::status(sf::RenderTarget& t)
     }
 }
 
-void Engine::waking(sf::RenderTarget& t)
+void Engine::waking(gfx::RenderTarget& t)
 {
     const auto& run = *session;
     const auto& previous = world.winters[run.year-2];
@@ -256,8 +267,8 @@ void Engine::waking(sf::RenderTarget& t)
     auto point = [](Cell cell) { return Point(310.5f,386.5f) + Point(cell)*13.f; };
     const Point start = point(run.lastShelter), end = point(here);
     if (moved) {
-        const sf::Vertex route[] = {{start,Sun},{end,Mint}};
-        t.draw(route,2,sf::Lines);
+        const gfx::Vertex route[] = {{start,Sun},{end,Mint}};
+        t.draw(route,2,gfx::Lines);
         box(t,start.x-5,start.y-5,10,10,Sun);
     }
     box(t,end.x-7,end.y-7,14,14,Ink);

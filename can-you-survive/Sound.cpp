@@ -3,6 +3,14 @@
 #define NOMINMAX
 #include <windows.h>
 #include <mmsystem.h>
+#elif defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+EM_JS(void, playEffect, (const unsigned char* samples, int length), {
+    Module.playEffect(HEAPU8.subarray(samples, samples + length));
+});
+#endif
+
+#if defined(_WIN32) || defined(__EMSCRIPTEN__)
 #include <cmath>
 #include <cstring>
 
@@ -37,13 +45,18 @@ Clip effect(float hz, float sweep, float noise)
 
 void Engine::sound(Cue cue)
 {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__EMSCRIPTEN__)
     static const std::array<Clip,6> clips{
         effect(510,1400,.2f), effect(105,-190,1.8f), effect(350,-420,.1f),
         effect(170,-230,.1f), effect(230,520,.5f), effect(680,-860,.06f)
     };
-    if (cue != Cue::None)
-        PlaySoundA(reinterpret_cast<const char*>(clips.at(int(cue)-1).data()), nullptr,
-                   SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+    if (cue == Cue::None) return;
+    const auto& clip = clips.at(int(cue)-1);
+#ifdef __EMSCRIPTEN__
+    playEffect(clip.data() + 44, int(clip.size()) - 44);
+#else
+    PlaySoundA(reinterpret_cast<const char*>(clip.data()), nullptr,
+               SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+#endif
 #endif
 }

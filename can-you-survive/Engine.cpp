@@ -3,16 +3,27 @@
 #include <stdexcept>
 
 namespace {
-void load(sf::Texture& texture, const std::string& name, unsigned width, unsigned height)
+void load(gfx::Texture& texture, const std::string& name, unsigned width, unsigned height)
 {
     auto path = "graphics/" + name + ".png";
+#ifdef __EMSCRIPTEN__
+    if (!texture.load(path, width, height))
+#else
     if (!texture.loadFromFile(path) || texture.getSize() != sf::Vector2u(width, height))
+#endif
         throw std::runtime_error("Missing or invalid image - " + path);
 }
 }
 
 Engine::Engine()
 {
+#ifdef __EMSCRIPTEN__
+    hud.reset({0,0,1920,1080});
+    camera.reset({0,0,1920,960});
+    for (int i = 0; i < 4; ++i)
+        if (!background[i].load("graphics/menu.png", 960, 540, (i%2)*960, (i/2)*540))
+            throw std::runtime_error("Missing or invalid image - graphics/menu.png");
+#else
     if (!font.loadFromFile("fonts/KOMIKAP_.ttf"))
         throw std::runtime_error("Missing or invalid font - fonts/KOMIKAP_.ttf");
     // The Windows software OpenGL driver can cap textures at 1024 pixels.
@@ -23,6 +34,7 @@ Engine::Engine()
     for (int i = 0; i < 4; ++i)
         if (!background[i].loadFromImage(painting, {(i%2)*960, (i/2)*540, 960, 540}))
             throw std::runtime_error("Cannot display graphics/menu.png on this OpenGL driver");
+#endif
     load(hit, "attack", 384, 64);
     load(tiles[0], "snow", 256, 256);
     load(tiles[1], "ice", 256, 256);
@@ -37,6 +49,7 @@ Engine::Engine()
     }
 }
 
+#ifndef __EMSCRIPTEN__
 void Engine::resize(sf::Vector2u size)
 {
     if (!size.x || !size.y) return;
@@ -67,6 +80,8 @@ void Engine::open()
     resize(window.getSize());
 }
 
+#endif
+
 void Engine::reset()
 {
     session.emplace(world, std::random_device{}());
@@ -79,7 +94,7 @@ void Engine::tick()
     if (page != Page::Game || !focused || session->phase != Phase::Playing) return;
     int dir = queued;
     if (dir < 0) {
-        using K = sf::Keyboard;
+        using K = gfx::Keyboard;
         if (held[K::W] || held[K::Up]) dir = 0;
         else if (held[K::S] || held[K::Down]) dir = 1;
         else if (held[K::A] || held[K::Left]) dir = 2;
@@ -103,11 +118,26 @@ void Engine::tick()
     }
 }
 
+void Engine::advance(double delta)
+{
+    // Discard long stalls instead of charging the player for a suspended PC.
+    elapsed = focused && session && session->phase == Phase::Playing
+        ? elapsed + std::clamp(delta, 0.0, .2) : 0;
+    while (elapsed >= 1.0 / Hz) {
+        tick();
+        elapsed -= 1.0 / Hz;
+    }
+    if (session && session->cue != Cue::None) {
+        if (!muted) sound(session->cue);
+        session->cue = Cue::None;
+    }
+}
+
+#ifndef __EMSCRIPTEN__
 void Engine::run()
 {
     open();
     sf::Clock clock;
-    double elapsed = 0;
     while (window.isOpen()) {
         bool active = focused && session && session->phase == Phase::Playing;
         sf::Event event{};
@@ -115,17 +145,8 @@ void Engine::run()
             input(event);
             if (!window.isOpen()) return;
         }
-        // Discard long stalls instead of charging the player for a suspended PC.
         const float delta = clock.restart().asSeconds();
-        elapsed = active ? elapsed + std::min(.2f, delta) : 0;
-        while (elapsed >= 1.0 / Hz) {
-            tick();
-            elapsed -= 1.0 / Hz;
-        }
-        if (session && session->cue != Cue::None) {
-            if (!muted) sound(session->cue);
-            session->cue = Cue::None;
-        }
+        advance(active ? delta : 0);
         // Keep static menus, paused games and background windows inexpensive.
         unsigned limit = !focused ? 10 : session && session->phase == Phase::Playing ? 60 : 24;
         if (limit != frameLimit) {
@@ -136,3 +157,4 @@ void Engine::run()
         window.display();
     }
 }
+#endif

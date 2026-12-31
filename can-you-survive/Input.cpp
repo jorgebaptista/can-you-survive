@@ -1,6 +1,6 @@
 #include "Engine.h"
 
-using K = sf::Keyboard;
+using K = gfx::Keyboard;
 
 void Engine::clearInput()
 {
@@ -16,13 +16,21 @@ void Engine::menuChoice(int choice)
     case 1: page = Page::Story; break;
     case 2: page = Page::Help; break;
     case 3: page = Page::Credits; break;
+#ifdef __EMSCRIPTEN__
+    case 4: toggleScreen(); break;
+#else
     case 4: window.close(); break;
+#endif
     }
 }
 
 void Engine::key(K::Key code)
 {
+#ifdef __EMSCRIPTEN__
+    if (code == K::F) { toggleScreen(); return; }
+#else
     if (code == K::F11) { fullscreen = !fullscreen; open(); return; }
+#endif
     if (code == K::M) { muted = !muted; return; }
     if (page == Page::Menu) {
         if (code == K::Up || code == K::W) selection = (selection+4) % 5;
@@ -84,27 +92,38 @@ void Engine::key(K::Key code)
     }
 }
 
+void Engine::focus(bool active)
+{
+    focused = active;
+    elapsed = 0;
+    if (active) return;
+    clearInput();
+    if (session && session->phase == Phase::Playing) session->pause();
+}
+
+void Engine::button(K::Key code, bool down)
+{
+    if (code < 0 || code >= K::KeyCount) return;
+    if (!down) {
+        if (code == K::Q) resting = false;
+        held[code] = false;
+    } else if (focused && !held[code]) {
+        held[code] = true;
+        key(code);
+    }
+}
+
+#ifndef __EMSCRIPTEN__
 void Engine::input(const sf::Event& e)
 {
     switch (e.type) {
     case sf::Event::Closed: window.close(); break;
     case sf::Event::Resized: resize({e.size.width, e.size.height}); break;
-    case sf::Event::LostFocus:
-        focused = false;
-        clearInput();
-        if (session && session->phase == Phase::Playing) session->pause();
-        break;
-    case sf::Event::GainedFocus: focused = true; break;
-    case sf::Event::KeyPressed:
-        if (focused && e.key.code >= 0 && e.key.code < K::KeyCount && !held[e.key.code]) {
-            held[e.key.code] = true;
-            key(e.key.code);
-        }
-        break;
-    case sf::Event::KeyReleased:
-        if (e.key.code == K::Q) resting = false;
-        if (e.key.code >= 0 && e.key.code < K::KeyCount) held[e.key.code] = false;
-        break;
+    case sf::Event::LostFocus: focus(false); break;
+    case sf::Event::GainedFocus: focus(true); break;
+    case sf::Event::KeyPressed: button(e.key.code, true); break;
+    case sf::Event::KeyReleased: button(e.key.code, false); break;
     default: break;
     }
 }
+#endif

@@ -10,9 +10,15 @@ Guide a polar bear through ten handcrafted maps of a changing Arctic. Swim for f
 
 ![Year seven with less snow and a fish in open water](docs/journey.png)
 
+## Playing in a browser
+
+Open the standalone **Can-You-Survive.html** file directly, or click inside the embedded game to focus it. Use a desktop keyboard. Press **F** for fullscreen where allowed. Changing tabs pauses the game. Press **Space** to continue after returning.
+
 ## Playing on Windows
 
 Extract the entire Windows x64 ZIP and open **can-you-survive.exe**. Keep the maps, graphics and fonts beside it. The old v0.3.0-alpha download needs Visual Studio debug libraries. Use the build instructions below for this version.
+
+## How to play
 
 You start with no food. Move onto a fish to store it. Orange marks food on the map. The yellow square follows your bear. The gold house stays where you started. Swimming costs eight times as much stamina as walking. When your stamina is gone, you lose health.
 
@@ -29,9 +35,26 @@ With a meal on white snow, hold **Q** to pass daylight six times faster. Stamina
 | Q | Hold to rest on snow in daylight. Press after dark to hibernate. |
 | Space | Pause or continue |
 | Esc | Pause, then press again to leave the run. Go back from a menu page. |
-| M / F11 | Toggle sound / fullscreen |
+| M | Toggle sound |
+| F in a browser or F11 on Windows | Toggle fullscreen |
 
-## Build and test
+## Build for the web
+
+Use an [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html) shell (tested with 4.0.23), Ninja, CMake 3.24+ and Node.js 22. CMake downloads the same pinned SFML archive for the vector header. Canvas 2D and Web Audio handle graphics and effects. The C++ game rules, maps, fixed simulation clock, menus and HUD are shared with Windows.
+
+```sh
+emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/web --parallel 4
+ctest --test-dir build/web --output-on-failure
+cmake --install build/web --component playable --prefix build/html
+node web/offline.mjs build/html build/Can-You-Survive.html
+```
+
+Open the single HTML file offline. To try the multi-file version, serve **build/html** over HTTP with the WebAssembly MIME type `application/wasm`. For [itch.io](https://itch.io/docs/creators/html5), ZIP the contents of a fresh **build/html** with `index.html` at the root. Use an HTML game at 960 × 540 with fullscreen enabled. The offline file and Windows build stay separate.
+
+CTest runs the simulation in Node. For the optional browser checks, make `playwright-core` (tested with 1.59.1) available to Node and install its Chromium headless shell. Run `node tests/browser.cjs build/html build/Can-You-Survive.html`. Set `BROWSER=firefox` to test Playwright Firefox instead. The checks use intercepted local files and a 960 × 540 iframe.
+
+## Build for Windows
 
 On 64-bit Windows install Visual Studio 2022 or newer with **Desktop development with C++**, the Windows SDK and CMake 3.24 or newer. The first configure downloads the hash-pinned SFML 2.6.2 sources. No separate SFML install is needed.
 

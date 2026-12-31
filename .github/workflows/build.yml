@@ -6,6 +6,42 @@ on:
 permissions:
   contents: read
 jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build WebAssembly and run the simulation checks
+        run: |
+          git clone --quiet --depth 1 --branch 4.0.23 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          sdk="$RUNNER_TEMP/emsdk"
+          "$sdk/emsdk" install 4.0.23
+          "$sdk/emsdk" activate 4.0.23
+          source "$sdk/emsdk_env.sh"
+          emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/web --parallel 4
+          ctest --test-dir build/web --output-on-failure
+          cmake --install build/web --component playable --prefix build/html
+      - name: Package offline game and check both editions in Chromium
+        run: |
+          node web/offline.mjs build/html build/Can-You-Survive.html
+          npm install --prefix "$RUNNER_TEMP/test" --ignore-scripts --no-save playwright-core@1.59.1
+          export NODE_PATH="$RUNNER_TEMP/test/node_modules"
+          node "$NODE_PATH/playwright-core/cli.js" install chromium --only-shell
+          node tests/browser.cjs build/html build/Can-You-Survive.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Can-You-Survive-itch
+          path: build/html/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Can-You-Survive-offline
+          path: build/Can-You-Survive.html
+          if-no-files-found: error
   windows:
     runs-on: windows-2022
     timeout-minutes: 20
