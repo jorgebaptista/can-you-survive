@@ -106,7 +106,7 @@ void Engine::controls(gfx::RenderTarget& t)
         little.setOrigin(32,32);
         little.setPosition({742,940});
         t.draw(little);
-        label(t, "On long swims, you carry your cub.", 786, 940, 31, Sun);
+        label(t, "Long swims cost extra. You carry your cub.", 786, 940, 31, Sun);
     } else {
         label(t, "Your cub eats first. Find a second meal for yourself.", 712, 218, 34, Sun);
         movement(324);
@@ -200,11 +200,9 @@ void Engine::ending(gfx::RenderTarget& t)
     const bool early = !survived && run.year == 1;
     const bool missedSleep = run.dark() && run.familyFed() && run.terrain() == Terrain::Snow;
     std::string title = survived ? "You both survived. Your home didn't." :
-        early ? "You didn't survive the first winter." : "You reached year " + to_string(run.year) + ".";
+        early ? "Your first winter together ended early." : "You and your cub reached year " + to_string(run.year) + ".";
     label(t, title, 960, 105, 70, Color::White, true);
-    std::string line = survived ? (p.level >= Goal ?
-        "Your cub grew stronger. The ice kept shrinking." :
-        "Your cub knows the way home. There's no ice left there.") :
+    std::string line = survived ? "Your cub remembers the way home. There is no home to return to." :
         run.lostToRival ? "A rival struck you down. Step away before its warning fills." :
         "You ran out of strength. Eat before a long swim.";
     label(t, line, 960, 205, 36, Mint, true);
@@ -226,11 +224,20 @@ void Engine::ending(gfx::RenderTarget& t)
         };
         compare(first, 1, 396);
         compare(run.map, run.year, 1134);
-        label(t, "The gold house marks where you began.", 960, 806, 32, Sun, true);
+        std::string memory = "The gold house marks where you began.";
+        if (run.wintersHome)
+            memory = "You spent " + to_string(run.wintersHome) +
+                     (run.wintersHome == 1 ? " winter" : " winters") + " together at your first den.";
+        label(t, memory, 960, 806, 32, Sun, true);
     }
     label(t, "Fish caught   " + to_string(p.caught) + "      Rivals defeated   " + to_string(p.fights) +
           "      Level   " + to_string(p.level), 960, 876, 31, Light, true);
-    label(t, "Enter   Try again       /       Esc   Menu", 960, 992, 43, Mint, true);
+    if (survived) label(t, "Enter   Play again       /       Esc   Menu", 960, 992, 43, Mint, true);
+    else {
+        label(t, "Enter   Retry winter", 550, 992, 40, Mint, true);
+        label(t, "1   Start over", 1055, 992, 38, Color::White, true);
+        label(t, "Esc   Menu", 1470, 992, 38, Light, true);
+    }
 }
 
 void Engine::status(gfx::RenderTarget& t)
@@ -280,7 +287,8 @@ void Engine::status(gfx::RenderTarget& t)
         accent = Sun;
     }
     if (resting) {
-        hint = "Resting   /   Release Q to wake";
+        hint = p.stamina == 0 ? "Resting   /   Using health   /   Release Q" :
+               run.atDen() ? "Home together   /   Release Q to wake" : "Resting   /   Release Q to wake";
         accent = Mint;
     } else if (pendingSleep) {
         hint = "Sleep when you reach snow";
@@ -291,7 +299,7 @@ void Engine::status(gfx::RenderTarget& t)
         if (p.stamina <= Run::RestThreshold && p.fish) {
             hint = "Low stamina   /   E to eat";
             accent = Sun;
-        } else if (p.stamina <= Run::RestThreshold && run.familyFed() && !run.dark()) {
+        } else if (run.familyFed() && !run.safeUntilDusk() && !run.dark()) {
             hint = "Too tired to rest   /   Find food";
             accent = Sun;
         } else if (!run.familyFed() && !run.fish.empty()) {
@@ -311,10 +319,17 @@ void Engine::status(gfx::RenderTarget& t)
         } else if (run.dark() && run.familyFed() && run.shelterWillMelt()) {
             hint = "Melting   /   Spring snow " + bearing(p.cell(), run.springSnow());
             accent = Sun;
+        } else if (run.familyFed() && run.denOpen() && !run.dark() && !twilight &&
+                   !run.atDen() && p.stamina > Run::RestThreshold) {
+            hint = "Lead your cub home   /   " + bearing(p.cell(),world.spawns.player);
+            if (run.canRest() && run.ticks % (6*Hz) >= 3*Hz)
+                hint = "Hold Q to rest here or go home";
+            accent = Sun;
         } else if (run.canRest()) {
-            hint = "Hold Q to rest until dark";
+            hint = run.atDen() ? "Home together   /   Hold Q to rest" :
+                   p.stamina == 0 ? "Hold Q to rest   /   Uses health" : "Hold Q to rest until dark";
             accent = Mint;
-        } else if (!run.familyFed() && run.year == 1 && run.ticks < 4 * Hz) {
+        } else if (!run.familyFed() && run.year == 1 && run.ticks < 2 * Hz) {
             hint = "Your cub follows your tracks";
         }
     }
@@ -323,7 +338,13 @@ void Engine::status(gfx::RenderTarget& t)
         accent = Sun;
     }
     if (!hint.empty()) {
-        const float y = p.position().y < camera.getCenter().y - 190 ? 1010.f : 180.f;
+        const auto top = camera.getCenter() - camera.getSize()/2.f;
+        const bool foodAtTop = std::any_of(run.fish.begin(),run.fish.end(),[&](Fish f) {
+            const Point pos = center(f.cell) - top;
+            return pos.x > 490 && pos.x < 1430 && pos.y >= 0 && pos.y < 130;
+        });
+        const float y = p.position().y < top.y + 290 || (foodAtTop && p.position().y < top.y + 800)
+                        ? 1010.f : 180.f;
         box(t,528,y-33,864,66,Ink);
         label(t,hint,960,y,31,accent,true);
     }
@@ -350,11 +371,18 @@ void Engine::waking(gfx::RenderTarget& t)
     label(t,"Year " + to_string(run.year),775,394,60,Mint);
     const int lost = previous.snowCount() - run.map.snowCount();
     std::string headline = to_string(lost) + " more snow tiles disappeared.";
-    if (previous.at(world.spawns.player) != Terrain::Water &&
+    const bool sleptHome = run.lastShelter == world.spawns.player;
+    if (previous.at(world.spawns.player) == Terrain::Snow &&
+        run.map.at(world.spawns.player) == Terrain::Ice)
+        headline = "Your den is thin ice. You can't sleep there.";
+    else if (previous.at(world.spawns.player) != Terrain::Water &&
         run.map.at(world.spawns.player) == Terrain::Water)
         headline = "Your first den is now open water.";
     label(t,headline,775,508,35,Sun);
-    label(t,moved ? "Your shelter melted. You both moved" : "You woke together on the same snow.",775,603,33);
+    label(t,moved ? "Your shelter melted. You both moved" :
+            sleptHome ? "Your cub woke up beside you at home." :
+                        "You woke together on the same snow.",775,603,33);
     if (moved) label(t,bearing(run.lastShelter,here) + " to reach snow.",775,657,31);
+    else if (run.denOpen()) label(t,"After two meals, look for the gold house.",775,657,29,Sun);
     label(t,"Space   Continue      /      Esc   Leave run",775,790,31,Mint);
 }

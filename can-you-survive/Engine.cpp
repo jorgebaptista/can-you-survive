@@ -13,6 +13,32 @@ void load(gfx::Texture& texture, const std::string& name, unsigned width, unsign
 #endif
         throw std::runtime_error("Missing or invalid image - " + path);
 }
+
+// The three paintings share the same snow at the edges. Lift pale blues
+// once at load time, keeping deep water, turquoise ice and sprite art intact.
+void loadTile(gfx::Texture& texture, const std::string& name)
+{
+    std::array<gfx::Uint8,256> lift{};
+    for (int i = 0; i < 256; ++i) lift[i] = gfx::Uint8(std::clamp(i-58, 0, 112));
+#ifdef __EMSCRIPTEN__
+    load(texture, name, 256, 256);
+    texture.brightenSnow(lift.data());
+#else
+    const auto path = "graphics/" + name + ".png";
+    sf::Image image;
+    if (!image.loadFromFile(path) || image.getSize() != sf::Vector2u(256,256))
+        throw std::runtime_error("Missing or invalid image - " + path);
+    for (unsigned y = 0; y < 256; ++y) {
+        for (unsigned x = 0; x < 256; ++x) {
+            auto c = image.getPixel(x,y);
+            const int amount = lift[c.r];
+            auto brighten = [amount](int v){ return sf::Uint8(v + (255-v)*amount/255); };
+            image.setPixel(x,y,{brighten(c.r),brighten(c.g),brighten(c.b),c.a});
+        }
+    }
+    if (!texture.loadFromImage(image)) throw std::runtime_error("Cannot display " + path);
+#endif
+}
 }
 
 Engine::Engine()
@@ -36,9 +62,9 @@ Engine::Engine()
             throw std::runtime_error("Cannot display graphics/menu.png on this OpenGL driver");
 #endif
     load(hit, "attack", 384, 64);
-    load(tiles[0], "snow", 256, 256);
-    load(tiles[1], "ice", 256, 256);
-    load(tiles[2], "water", 256, 256);
+    loadTile(tiles[0], "snow");
+    loadTile(tiles[1], "ice");
+    loadTile(tiles[2], "water");
     load(food[0], "fishland", 20, 20);
     load(food[1], "fishsea", 20, 20);
     int i = 0;
@@ -85,8 +111,35 @@ void Engine::open()
 void Engine::reset()
 {
     session.emplace(world, std::random_device{}());
+    winterStart.emplace(*session);
+    snuggle = 0;
+    elapsed = epilogueTime = 0;
     page = Page::Game;
     clearInput();
+}
+
+// Capture the whole start state, including the RNG, before the next input.
+void Engine::sleepForWinter()
+{
+    session->hibernate();
+    if (session->phase == Phase::Playing) return;
+    if (session->phase == Phase::Waking) {
+        winterStart.emplace(*session);
+        winterStart->phase = Phase::Playing;
+        winterStart->cue = Cue::None;
+    }
+    snuggle = 0;
+    clearInput();
+}
+
+bool Engine::inEpilogue() const
+{
+    return session && session->phase == Phase::Survived && epilogueTime < EpilogueDuration;
+}
+
+bool Engine::animating() const
+{
+    return focused && session && (session->phase == Phase::Playing || inEpilogue());
 }
 
 void Engine::tick()
@@ -102,6 +155,7 @@ void Engine::tick()
     }
     if (!session->player.remaining) queued = -1;
     if (dir >= 0 && !session->player.remaining) resting = pendingSleep = false;
+    snuggle = std::clamp(snuggle + (resting ? .055f : -.075f), 0.f, 1.f);
     // Run each tick, including stamina, melts and enemy warnings. Holding Q
     // through sunset must never automatically spend the meal and end a year.
     for (int step = 0; step < 6; ++step) {
@@ -113,13 +167,16 @@ void Engine::tick()
     }
     if (pendingSleep && !session->player.remaining) {
         pendingSleep = false;
-        session->hibernate();
-        if (session->phase != Phase::Playing) clearInput();
+        sleepForWinter();
     }
 }
 
 void Engine::advance(double delta)
 {
+    if (inEpilogue()) {
+        if (focused) epilogueTime += std::clamp(delta, 0.0, .2);
+        return;
+    }
     // Discard long stalls instead of charging the player for a suspended PC.
     elapsed = focused && session && session->phase == Phase::Playing
         ? elapsed + std::clamp(delta, 0.0, .2) : 0;
@@ -139,7 +196,7 @@ void Engine::run()
     open();
     sf::Clock clock;
     while (window.isOpen()) {
-        bool active = focused && session && session->phase == Phase::Playing;
+        bool active = animating();
         sf::Event event{};
         while (window.pollEvent(event)) {
             input(event);
@@ -148,7 +205,7 @@ void Engine::run()
         const float delta = clock.restart().asSeconds();
         advance(active ? delta : 0);
         // Keep static menus, paused games and background windows inexpensive.
-        unsigned limit = !focused ? 10 : session && session->phase == Phase::Playing ? 60 : 24;
+        unsigned limit = !focused ? 10 : animating() ? 60 : 24;
         if (limit != frameLimit) {
             window.setFramerateLimit(limit);
             frameLimit = limit;

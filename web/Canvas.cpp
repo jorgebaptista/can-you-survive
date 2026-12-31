@@ -13,6 +13,31 @@ EM_JS(int, gfxCheckImage, (const char* path, int w, int h, int x, int y, int who
                  : x >= 0 && y >= 0 && x + w <= width && y + h <= height;
 });
 
+EM_JS(void, gfxBrightenSnow, (const char* path, const unsigned char* lift), {
+    const key = UTF8ToString(path), image = Module.images[key];
+    const tile = document.createElement("canvas");
+    tile.width = image.naturalWidth;
+    tile.height = image.naturalHeight;
+    const ctx = tile.getContext("2d");
+    ctx.drawImage(image, 0, 0);
+    let pixels;
+    try {
+        pixels = ctx.getImageData(0, 0, tile.width, tile.height);
+    } catch (error) {
+        if (error.name !== "SecurityError") throw error;
+        console.warn("Canvas readback unavailable. Using original colors for " + key);
+        return;
+    }
+    const rgba = pixels.data;
+    for (let i = 0; i < rgba.length; i += 4) {
+        const amount = HEAPU8[lift + rgba[i]];
+        for (let j = i; j < i + 3; ++j)
+            rgba[j] += Math.floor((255 - rgba[j]) * amount / 255);
+    }
+    ctx.putImageData(pixels, 0, 0);
+    Module.images[key] = tile;
+});
+
 EM_JS(void, gfxClear, (const void* color), {
     if (!Module.gfx2d) {
         Module.gfx2d = Module.canvas.getContext("2d");
@@ -131,6 +156,8 @@ EM_JS(void, gfxLabel, (const char* value, float x, float y, unsigned size,
 });
 
 namespace gfx {
+void Texture::brightenSnow(const Uint8* lift) { gfxBrightenSnow(path.c_str(), lift); }
+
 bool Texture::load(const std::string& name, int width, int height)
 {
     if (!gfxCheckImage(name.c_str(), width, height, 0, 0, true)) return false;

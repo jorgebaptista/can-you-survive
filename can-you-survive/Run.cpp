@@ -55,7 +55,9 @@ void Run::beginYear(Cell home)
     cub = PolarBear(player.origin);
     cub.direction = player.direction;
     cubFed = false;
-    swimTicks = liftTicks = 0;
+    cubFedAt = -1;
+    swimTicks = liftTicks = callWait = 0;
+    pairedCatch = false;
     for (Cell p : world.spawns.enemies) {
         if (year == 1 && vacant(p) && map.at(p) != Terrain::Water) enemies.emplace_back(p, year);
         else spawnEnemy();
@@ -68,10 +70,17 @@ void Run::pause()
     else if (phase == Phase::Paused || phase == Phase::Waking) phase = Phase::Playing;
 }
 
+bool Run::safeUntilDusk() const
+{
+    // Round up to include any fractional drain already owed. Snow costs 2/s.
+    const int cost = (Player::WalkCost * std::max(0, Dusk - ticks) + Hz - 1) / Hz;
+    return player.stamina + player.health > cost;
+}
+
 bool Run::canRest() const
 {
     return phase == Phase::Playing && !dark() && familyFed() && !player.remaining &&
-           terrain() == Terrain::Snow && player.stamina > RestThreshold && targetIndex() < 0;
+           terrain() == Terrain::Snow && safeUntilDusk() && targetIndex() < 0;
 }
 
 bool Run::shelterWillMelt() const
@@ -100,9 +109,10 @@ void Run::hibernate()
         else tell("Too tired to rest safely", Cue::Blocked);
         return;
     }
+    if (atDen()) ++wintersHome;
     player.hibernate();
+    if (year == Years) { phase = Phase::Survived; cue = Cue::None; return; }
     cue = Cue::Winter;
-    if (year == Years) { phase = Phase::Survived; return; }
     ++year;
     map = world.winters.at(year-1);
     beginYear(player.cell());
@@ -212,6 +222,43 @@ void Run::moveEnemy(Enemy& bear)
     }
 }
 
+// One shoal, two possible catches. The short channel takes the cub beyond its swimming
+// range. The other fish is reachable with just the last step in water.
+bool Run::offerCrossing()
+{
+    const Cell start = player.cell();
+    auto clear = [&](Cell p) {
+        return vacant(p) && p != world.spawns.player &&
+               std::none_of(fish.begin(),fish.end(),[p](Fish f){ return f.cell == p; });
+    };
+    const char* names[] = {"north","south","west","east"};
+    for (int i = 0; i < 4; ++i) {
+        const Cell near = Directions[i];
+        auto channel = [&](int steps) { return start + near * steps; };
+        if (!clear(channel(1)) || !clear(channel(2)) || !clear(channel(3))) continue;
+        // Favour a horizontal walk so the farther fish is visible in widescreen.
+        for (int j : {2,3,0,1}) {
+            const Cell far = Directions[j];
+            if (near == far) continue;
+            for (int steps = 1; steps <= 6; ++steps) {
+                const Cell p = start + far * steps;
+                if (!clear(p)) break;
+                if (steps >= 4 && map.at(p) != Terrain::Snow) {
+                    for (int n = 1; n <= 3; ++n) map.at(channel(n)) = Terrain::Water;
+                    map.at(p) = Terrain::Water;
+                    fish.push_back({channel(3), true, true});
+                    fish.push_back({p, true, true});
+                    tell(std::string("Pick one   /   Swim ") + names[i] + " or walk " + names[j], Cue::None);
+                    noticeTime = 3 * Hz;
+                    return true;
+                }
+                if (map.at(p) == Terrain::Water) break;
+            }
+        }
+    }
+    return false;
+}
+
 void Run::updateTerrain()
 {
     // Melt uniformly. Also keep a fishing hole within a short walk when possible.
@@ -219,9 +266,9 @@ void Run::updateTerrain()
         auto ice = map.matching(Terrain::Ice);
         if (!ice.empty()) map.at(pick(ice)) = Terrain::Water;
     }
-    // The first opportunity is always at four seconds. Gaps grow as habitat shrinks.
     const int interval = (4 + (year - 1) / 4) * Hz;
-    if (ticks < 4 * Hz || (ticks - 4 * Hz) % interval != 0) return;
+    const int first = pairedCatch ? interval : 2 * Hz;
+    if (ticks < first || (ticks - first) % interval != 0) return;
     auto fishingSpots = [&](Terrain type) {
         auto spots = map.matching(type);
         spots.erase(std::remove_if(spots.begin(), spots.end(), [&](Cell p) {
@@ -240,11 +287,15 @@ void Run::updateTerrain()
 
 void Run::updateFood()
 {
+    const Cell here = player.cell();
+    const bool scatter = pairedCatch && std::any_of(fish.begin(),fish.end(),
+        [here](Fish f){ return f.shoal && f.cell == here; });
     fish.erase(std::remove_if(fish.begin(), fish.end(), [&](Fish f) {
-        if (player.cell() != f.cell) return false;
+        if (here != f.cell) return scatter && f.shoal;
         f.collect(player, !cubFed);
         if (!cubFed) {
             cubFed = true;
+            cubFedAt = ticks;
             tell("Cub fed   /   Find your meal", Cue::Catch);
         } else {
             tell(f.sea ? "Fish stored   /   E to eat" : "Meal eaten", Cue::Catch);
@@ -267,6 +318,8 @@ void Run::tick(int direction)
     if (attackWait) --attackWait;
     if (eatWait) --eatWait;
     if (dangerWait) --dangerWait;
+    if (callWait) --callWait;
+    if (ticks == 1 && year % 3 == 0) pairedCatch = offerCrossing();
     auto follow = [&] {
         for (int d = 0; d < 4; ++d)
             if (cub.origin + Directions[d] == player.origin) cub.step(d, Hz/2);
@@ -274,6 +327,10 @@ void Run::tick(int direction)
     if (direction >= 0 && direction < 4 && !player.remaining && vacant(player.origin + Directions[direction])) {
         // Follow the last completed step, including corners and reversals.
         player.step(direction, Hz/2);
+        if (!callWait && terrain() != Terrain::Water && map.at(player.target) == Terrain::Water) {
+            if (cue == Cue::None) cue = Cue::Cub;
+            callWait = 5 * Hz;
+        }
         follow();
     }
     const bool ashore = player.remaining == 1 && landing();

@@ -33,7 +33,7 @@ async function check(browser) {
       // The cub uses the same bear sheet at a smaller scale on both platforms.
       if (image.naturalWidth === 384 && args[6] < 64)
         window.cubX = args[4] + args[6] / 2;
-      if (newFrame && image.naturalWidth === 256 && image.naturalHeight === 256) {
+      if (newFrame && image.width === 256 && image.height === 256 && args.length === 8) {
         const { e, f } = this.getTransform();
         window.tileOrigins.push([e + args[4], f + args[5]]);
         newFrame = false;
@@ -116,9 +116,14 @@ async function check(browser) {
   await game.locator("#game").focus();
   assert.doesNotMatch(await press("Space"), /Paused/);
   const loss = await step(1100);
-  assert.match(loss, /didn't survive/);
+  assert.match(loss, /first winter together ended early/);
+  assert.match(loss, /Retry winter/);
+  assert.match(loss, /Start over/);
   assert.equal(await press("r"), loss);
   assert.match(await press("Enter"), /Year 1 \/ 10/);
+  assert.match(await step(1100), /Retry winter/);
+  await game.locator("#game").click({ position: { x: 530, y: 496 } });
+  assert.match(await step(), /Year 1 \/ 10/);
   assert.deepEqual(errors, []);
 
   if (process.argv[3]) {

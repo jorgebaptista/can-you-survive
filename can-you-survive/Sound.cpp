@@ -18,7 +18,7 @@ namespace {
 // Short original sweeps and noise bursts in 8-bit mono PCM. PlaySound needs
 // the complete buffer to remain alive until asynchronous playback finishes.
 using Clip = std::array<unsigned char, 44 + 3200>;
-Clip effect(float hz, float sweep, float noise)
+Clip effect(float hz, float sweep, float noise, float volume = 34)
 {
     Clip data{};
     auto put = [&](int i, unsigned v, int bytes) {
@@ -36,7 +36,7 @@ Clip effect(float hz, float sweep, float noise)
         float t = i/16000.f;
         float value = std::sin(6.283185f*t*(hz + sweep*t))
                     + noise*std::uniform_real_distribution<float>(-1,1)(rng);
-        data[44+i] = static_cast<unsigned char>(128 + 34*value*std::exp(-21*t));
+        data[44+i] = static_cast<unsigned char>(128 + volume*value*std::exp(-21*t));
     }
     return data;
 }
@@ -46,9 +46,10 @@ Clip effect(float hz, float sweep, float noise)
 void Engine::sound(Cue cue)
 {
 #if defined(_WIN32) || defined(__EMSCRIPTEN__)
-    static const std::array<Clip,6> clips{
+    static const std::array<Clip,7> clips{
         effect(510,1400,.2f), effect(105,-190,1.8f), effect(350,-420,.1f),
-        effect(170,-230,.1f), effect(230,520,.5f), effect(680,-860,.06f)
+        effect(170,-230,.1f), effect(230,520,.5f), effect(680,-860,.06f),
+        effect(820,-1150,.09f,16)
     };
     if (cue == Cue::None) return;
     const auto& clip = clips.at(int(cue)-1);

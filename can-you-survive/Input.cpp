@@ -48,16 +48,26 @@ void Engine::key(K::Key code)
         return;
     }
     auto& run = *session;
-    if (run.phase == Phase::Lost || run.phase == Phase::Survived) {
-        if (code == K::Enter) reset();
-        else if (code == K::Escape) { session.reset(); page = Page::Menu; selection = 0; }
+    if (inEpilogue()) {
+        if (code == K::Enter || code == K::Escape) epilogueTime = EpilogueDuration;
         return;
     }
     if (run.phase != Phase::Playing && code == K::Escape) {
         session.reset();
+        winterStart.reset();
         page = Page::Menu;
         selection = 0;
         clearInput();
+        return;
+    }
+    if (run.phase == Phase::Lost || run.phase == Phase::Survived) {
+        if (run.phase == Phase::Lost && code == K::Enter && winterStart) {
+            session.emplace(*winterStart);
+            snuggle = 0;
+            elapsed = 0;
+            clearInput();
+        } else if ((run.phase == Phase::Survived && code == K::Enter) ||
+                   (run.phase == Phase::Lost && code == K::Num1)) reset();
         return;
     }
     if (code == K::Space || code == K::Escape) {
@@ -87,8 +97,7 @@ void Engine::key(K::Key code)
             queued = -1;
             return;
         }
-        run.hibernate();
-        if (run.phase != Phase::Playing) clearInput();
+        sleepForWinter();
     }
 }
 

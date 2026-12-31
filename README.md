@@ -8,7 +8,7 @@ Guide a polar bear and its cub through ten handcrafted maps of a changing Arctic
 
 [Watch six seconds of gameplay](docs/gameplay.mp4)
 
-![Year nine with less snow and a fish in open water](docs/journey.png)
+![Winter three offers a short swim or a longer walk to the same shoal](docs/journey.png)
 
 ## Playing in a browser
 
@@ -20,16 +20,19 @@ Extract the entire Windows x64 ZIP and open **can-you-survive.exe**. Keep the ma
 
 ## How to play
 
-Move onto a fish to catch it. Orange marks food on the map. The yellow square follows your bear. The gold house stays where you started. Your cub follows your tracks. After one second in open water (about two tiles), you carry your cub. Swimming drains 16 stamina per second, rising to 24 while carrying. Step onto ice or snow to let the cub catch up. When your stamina is gone, you lose health.
+Move onto a fish to catch it. Orange marks food on the map. The yellow square follows your bear. The gold house marks your first den. Bring your cub home in the early winters or sleep on any white snow. Your cub follows your tracks. After one second in open water (about two tiles), you carry your cub. Swimming drains 16 stamina per second, rising to 24 while carrying. Step onto ice or snow to let the cub catch up. When your stamina is gone, you lose health.
+
+When **Pick one** appears, two fishing spots share a shoal. Take the short swim or walk the longer route to the water's edge. Catching one fish scares the other away.
 
 Each winter needs **two meals**. Your cub eats the first fish or rival drop automatically. The next meal is yours. Eat a fish for stamina or save it for winter. The sky starts to dim five seconds before nightfall. After 30 seconds, stop on white snow and hibernate. You regain health and stamina and exchange all stored fish for experience. You can live through all ten winters without a fight. Level 7 is an optional milestone.
 
-With food for both bears, stand on white snow and hold **Q** to pass daylight six times faster. Stamina still drains and rivals still move. Rest stops when you release Q, move, lose focus, get low on stamina, face a nearby rival or reach nightfall. Press Q again to sleep. If your shelter melts, the spring map shows where you moved.
+With food for both bears, stand on white snow and hold **Q** to pass daylight six times faster. Stamina still drains and rivals still move. You can rest while exhausted if you have enough health to last until dusk. Rest stops if you release Q, move, lose focus, face a nearby rival or reach nightfall. Press Q again to sleep. If your shelter melts, the spring map shows where you moved.
 
 | Key | Action |
 | --- | --- |
 | Arrows or WASD | Choose a menu item or move one tile. Hold to walk. |
-| Enter | Select, begin or retry |
+| Enter | Select, begin, retry the lost winter, skip the final scene or play again |
+| 1 on the loss screen | Start over from the first winter |
 | E | Eat a stored fish |
 | R | Strike the marked rival at a cost of two stamina. Leave its shaded tiles before the warning fills. |
 | Q | Hold to rest on snow in daylight. Press after dark to hibernate. |
@@ -37,6 +40,8 @@ With food for both bears, stand on white snow and hold **Q** to pass daylight si
 | Esc | Pause, then press again to leave the run. Go back from a menu page. |
 | M | Toggle sound |
 | F in a browser or F11 on Windows | Toggle fullscreen |
+
+Retry restores the start of the winter, including your supplies and the initial fishing and rival positions for the same moves. The checkpoint lasts until you leave the run or close the game.
 
 ## Build for the web
 

@@ -19,7 +19,14 @@ private:
     friend struct Playtest;
     enum class Page { Menu, Story, Help, Credits, Intro, Game };
     World world;
-    std::optional<Run> session;
+    std::optional<Run> session, winterStart;
+    static constexpr double EpilogueDuration = 11;
+    double epilogueTime = 0;
+    float snuggle = 0;
+    bool inEpilogue() const;
+    bool animating() const;
+    void epilogue(gfx::RenderTarget& target);
+    void sleepForWinter();
 #ifdef __EMSCRIPTEN__
     friend struct Browser;
 #else

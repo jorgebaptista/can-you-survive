@@ -13,14 +13,14 @@ struct Browser {
     gfx::RenderTarget canvas;
     bool dirty = true;
     bool playing() const {
-        return engine.focused && engine.session && engine.session->phase == Phase::Playing;
+        return engine.animating();
     }
     void frame(double delta) {
         if (!dirty && !playing()) return;
         const int before = engine.session ? engine.session->ticks : 0;
         engine.advance(delta);
         // High refresh displays can request several frames per simulation step.
-        if (!dirty && playing() && engine.session->ticks == before) return;
+        if (!dirty && playing() && !engine.inEpilogue() && engine.session->ticks == before) return;
         engine.draw(canvas);
         dirty = false;
     }
@@ -63,7 +63,10 @@ struct Browser {
             const auto phase = engine.session->phase;
             if (phase == Phase::Paused && hit(550,1370,693)) engine.key(x < 960 ? K::Space : K::Escape);
             if (phase == Phase::Waking && hit(740,1450,790)) engine.key(x < 1060 ? K::Space : K::Escape);
-            if ((phase == Phase::Lost || phase == Phase::Survived) && hit(550,1380,992))
+            if (engine.inEpilogue()) engine.key(K::Enter);
+            else if (phase == Phase::Lost && hit(260,1660,992))
+                engine.key(x < 830 ? K::Enter : x < 1280 ? K::Num1 : K::Escape);
+            else if (phase == Phase::Survived && hit(550,1380,992))
                 engine.key(x < 1020 ? K::Enter : K::Escape);
         }
         dirty = true;

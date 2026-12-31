@@ -170,6 +170,61 @@ bool play(const World& world, unsigned seed, Strategy strategy, const char* name
     return run.phase == Phase::Survived;
 }
 
+void openingRoutes(const World& world)
+{
+    Run ordinary(world, 42);
+    ordinary.enemies.clear();
+    for (int i = 1; i < 2*Hz; ++i) ordinary.tick();
+    CHECK(ordinary.fish.empty());
+    ordinary.tick();
+    CHECK(ordinary.fish.size() == 1);
+
+    // Check both approaches with unrelated food present and verify that
+    // either fish feeds the cub exactly once, even after the next spawn.
+    for (int dir : {0, 3}) {
+        Run run(world, 42);
+        run.enemies.clear();
+        run.year = 3;
+        for (int y = 0; y < Tilemap::Side; ++y)
+            for (int x = 0; x < Tilemap::Side; ++x) run.map.at({x,y}) = Terrain::Snow;
+        Cell origin(10,10);
+        run.player.origin = run.player.target = run.cub.origin = run.cub.target = origin;
+        run.map.at({14,10}) = Terrain::Ice;
+        run.tick();
+        CHECK(run.fish.size() == 2 && run.fish[0].shoal && run.fish[1].shoal);
+        CHECK(run.fish[0].cell == Cell(10,7) && run.fish[1].cell == Cell(14,10));
+        CHECK(run.denOpen() && run.terrain() == Terrain::Snow);
+        if (dir == 3) {
+            for (int i = 1; i < 4*Hz; ++i) run.tick();
+            CHECK(run.fish.size() == 3);
+        }
+        run.fish.push_back({{2,2},false});
+        int calls = 0;
+        for (int i = 0; i < (dir == 0 ? 3 : 4)*Hz/2; ++i) {
+            run.cue = Cue::None;
+            run.tick(dir);
+            if (run.cue == Cue::Cub) ++calls;
+        }
+        CHECK(calls == 1 && run.carrying() == (dir == 0));
+        CHECK(run.cubFed && run.cubFedAt > 0 && !run.familyFed() && run.player.caught == 1);
+        CHECK(run.fish.size() == (dir == 0 ? 1u : 2u));
+        CHECK(!run.fish.back().sea && std::none_of(run.fish.begin(),run.fish.end(),[](Fish f){ return f.shoal; }));
+    }
+
+    Run low(world, 1);
+    low.enemies.clear();
+    low.cubFed = true;
+    low.player.fish = 1;
+    low.player.stamina = 0;
+    low.player.health = 10;
+    low.ticks = Run::Dusk - 5*Hz;
+    CHECK(!low.canRest());
+    ++low.player.health;
+    CHECK(low.canRest());
+    while (low.canRest()) low.tick();
+    CHECK(low.dark() && low.player.health == 1);
+}
+
 void familyMeals(const World& world)
 {
     Run run(world, 7);
@@ -207,6 +262,7 @@ void familyMeals(const World& world)
     run.ticks = Run::Dusk;
     run.hibernate();
     CHECK(run.phase == Phase::Waking && run.year == 2 && !run.cubFed && !run.familyFed());
+    CHECK(run.cubFedAt == -1);
     CHECK(run.cub.cell() == run.player.cell() && !run.cub.remaining);
 }
 
@@ -290,6 +346,7 @@ int main() try {
     grids();
     scenarios();
     World world;
+    openingRoutes(world);
     familyMeals(world);
     swimmingTurns(world);
     droppedMeal(world);

@@ -71,12 +71,23 @@ struct Playtest {
         for (auto& bear : rest.enemies) bear.windup = Enemy::Warning - 5;
         capture("surrounded");
         rest.enemies.clear();
-        rest.player.stamina = Run::RestThreshold + 1;
+        // Even exhausted bears can pass time if they can survive until dusk.
+        rest.player.stamina = 0;
+        rest.player.health = 100;
+        pressQ();
+        if (!e.resting) throw std::runtime_error("Safe rest blocked");
+        for (int i = 0; i < 20; ++i) e.tick();
+        if (e.snuggle < .99f) throw std::runtime_error("Cub did not settle");
+        capture("snuggle");
+        releaseQ();
+        rest.player.health = 10;
+        rest.player.stamina = Run::RestThreshold;
         pressQ();
         for (int i = 0; i < Hz; ++i) e.tick();
         if (e.resting || rest.player.stamina > Run::RestThreshold)
             throw std::runtime_error("Low stamina rest");
         releaseQ();
+        rest.player.health = 100;
         rest.player.stamina = 80;
         rest.ticks = Run::Dusk - 3;
         pressQ();
@@ -87,6 +98,31 @@ struct Playtest {
         releaseQ();
         pressQ();
         if (rest.phase != Phase::Waking) throw std::runtime_error("Night Q failed");
+        // Lose the second winter, then replay the same opening from the snapshot.
+        if (rest.wintersHome != 1) throw std::runtime_error("Forgot the first den");
+        capture("home");
+        const Player before = rest.player;
+        e.key(K::Space);
+        for (int i = 0; i < 2*Hz; ++i) e.tick();
+        const Cell firstCatch = rest.fish.at(0).cell;
+        rest.player.xp += 1000;
+        rest.player.health = 0;
+        e.tick();
+        if (rest.phase != Phase::Lost) throw std::runtime_error("Expected second winter loss");
+        capture("lost-late");
+        e.key(K::Enter);
+        auto& resumed = *e.session;
+        if (resumed.year != 2 || resumed.phase != Phase::Playing || resumed.ticks ||
+            resumed.player.xp != before.xp || resumed.player.health != before.health ||
+            resumed.cubFed || resumed.wintersHome != 1 || resumed.player.cell() != before.cell() || !resumed.fish.empty())
+            throw std::runtime_error("Retry did not restore winter start");
+        for (int i = 0; i < 2*Hz; ++i) e.tick();
+        if (resumed.fish.at(0).cell != firstCatch) throw std::runtime_error("Retry changed the fishing route");
+        resumed.player.health = 0;
+        e.tick();
+        e.key(K::Num1);
+        if (e.session->year != 1 || e.session->player.xp || e.session->ticks || e.session->wintersHome)
+            throw std::runtime_error("Start over did not reset the family");
         for (bool cancel : {false,true}) {
             e.reset();
             auto& step = *e.session;
@@ -171,6 +207,8 @@ struct Playtest {
                 if (attempt.phase == Phase::Lost) throw std::runtime_error("Fishing run ended early");
                 if (attempt.phase == Phase::Waking) {
                     if (!retry && attempt.year == 10) capture("wake");
+                    if (!retry && attempt.year == 4) capture("thin");
+                    if (!retry && attempt.year == 9) capture("flooded");
                     e.key(K::Space);
                 }
                 int move = nextMove(attempt, Strategy::Cautious);
@@ -190,10 +228,10 @@ struct Playtest {
                 e.queued = move;
                 e.tick();
                 if (step % 60 == 0) { e.draw(t); t.display(); }
-                if (!retry && attempt.year == 9) {
-                    if (attempt.ticks == 360) capture("journey");
-                    if (attempt.ticks == 810) capture("carry");
-                    if (record && attempt.ticks >= 612 && attempt.ticks < 972 && attempt.ticks % 4 == 0) {
+                if (!retry && attempt.year == 3) {
+                    if (attempt.ticks == 1) capture("journey");
+                    if (attempt.ticks == 93) capture("carry");
+                    if (record && attempt.ticks <= 360 && attempt.ticks % 4 == 0) {
                         e.draw(t);
                         t.display();
                         auto pixels = t.getTexture().copyToImage();
@@ -203,6 +241,23 @@ struct Playtest {
                 }
             }
             if (attempt.phase != Phase::Survived) throw std::runtime_error("Ten winters failed");
+            if (!e.inEpilogue()) throw std::runtime_error("No epilogue");
+            e.advance(.1);
+            e.focus(false);
+            e.advance(.2);
+            if (e.epilogueTime != .1) throw std::runtime_error("Ending advanced without focus");
+            e.focus(true);
+            if (retry) e.key(K::Enter);
+            else {
+                for (int i = 2; i <= 111; ++i) {
+                    e.advance(.1);
+                    if (i == 6) capture("together");
+                    if (i == 44) capture("den");
+                    if (i == 59) capture("ripple");
+                    if (i == 81) capture("memory");
+                }
+            }
+            if (e.inEpilogue() || attempt.phase != Phase::Survived) throw std::runtime_error("Ending failed");
             capture("ending");
             e.key(K::R);
             if (attempt.phase != Phase::Survived) throw std::runtime_error("Attack skipped the ending");

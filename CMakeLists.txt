@@ -35,7 +35,7 @@ if(BUILD_TESTING)
     add_test(NAME regression COMMAND checks WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/${src}")
 endif()
 add_library(presentation STATIC
-    ${src}/Engine.cpp ${src}/Input.cpp ${src}/SetupUI.cpp ${src}/draw.cpp ${src}/Sound.cpp)
+    ${src}/Engine.cpp ${src}/Epilogue.cpp ${src}/Input.cpp ${src}/SetupUI.cpp ${src}/draw.cpp ${src}/Sound.cpp)
 target_link_libraries(presentation PUBLIC game)
 if(EMSCRIPTEN)
     include(web/Browser.cmake)

@@ -3,7 +3,7 @@
 
 void Player::drain(Terrain terrain, bool carrying)
 {
-    costRemainder += terrain == Terrain::Water ? (carrying ? CarryCost : SwimCost) : 2;
+    costRemainder += terrain == Terrain::Water ? (carrying ? CarryCost : SwimCost) : WalkCost;
     const int cost = costRemainder / Hz;
     costRemainder %= Hz;
     const int paid = std::min(stamina, cost);

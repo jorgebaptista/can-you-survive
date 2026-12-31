@@ -87,7 +87,8 @@ void Engine::landscape(gfx::RenderTarget& t)
         for (int x = 0; x < Tilemap::Side; ++x) {
             Point p = center({x,y});
             if (p.x+64 < top.x || p.x-64 > top.x+1920 || p.y+64 < top.y || p.y-64 > top.y+960) continue;
-            tile.setTexture(tiles[int(run.map.at({x,y}))], true);
+            const auto terrain = run.map.at({x,y});
+            tile.setTexture(tiles[int(terrain)], true);
             tile.setPosition(p);
             t.draw(tile);
         }
@@ -117,7 +118,7 @@ void Engine::landscape(gfx::RenderTarget& t)
     const float ride = run.carryBlend();
     if (distance > 80 && ride < 1) {
         const Point along = gap/distance, across(-along.y,along.x);
-        const float visibility = (1-ride)*std::min(1.f,(distance-80)/48);
+        const float visibility = (1-snuggle)*(1-ride)*std::min(1.f,(distance-80)/48);
         const gfx::Color print(41,97,135,gfx::Uint8(115*visibility));
         for (float side : {-1.f,1.f}) {
             const Point paw = trail + gap*.46f + along*(side*10) + across*(side*6);
@@ -136,16 +137,47 @@ void Engine::landscape(gfx::RenderTarget& t)
     const Point aside(std::max(0.f,50-std::abs(gap.x)),std::max(0.f,48-std::abs(gap.y)));
     const Point walking = trail + aside*room;
     const Point back = pos + Point(-12.f*Directions[run.player.direction].x,-36);
-    const float scale = .78f + .16f*(run.year-1)/(Years-1);
-    const int cubFrame = run.cub.remaining && ride < 1 ? run.ticks/5%6 : 0;
-    gfx::Sprite cub(hero[ride >= .5f ? run.player.direction : run.cub.direction],
-                    {64*cubFrame,0,64,64});
+    const float growth = float(run.year-1)/(Years-1);
+    const float scale = .78f + .16f*growth;
+    int direction = ride >= .5f ? run.player.direction : run.cub.direction;
+    int cubFrame = run.cub.remaining && ride < 1 ? run.ticks/5%6 : 0;
+    // Nestle against the near side, including when both bears share a tile.
+    const Point offset = walking-pos;
+    const float radius = std::hypot(offset.x/46,offset.y/39);
+    Point feet = walking + (offset/std::max(1.f,radius)-offset)*snuggle;
+    float lift = 0;
+    const int fed = run.ticks-run.cubFedAt;
+    const int towardParent = std::abs(offset.x) > std::abs(offset.y) ? (offset.x > 0 ? 2 : 3)
+                                                                    : (offset.y > 0 ? 0 : 1);
+    if (snuggle > .5f && ride == 0) {
+        direction = towardParent;
+        cubFrame = 0;
+    } else if (run.cubFedAt >= 0 && fed >= 0 && fed < Hz/2 && ride < 1) {
+        // Two quick bounds, the second smaller. Keep the shadow grounded.
+        const int beat = Hz/4;
+        const float u = float(fed%beat)/beat;
+        lift = (fed < beat ? 14.f : 8.f)*4*u*(1-u)*(1-snuggle);
+        cubFrame = fed/5%6;
+    } else if (!run.cub.remaining && !run.player.remaining && !ride && !snuggle &&
+               run.map.at(run.cub.origin) != Terrain::Water) {
+        // Older cubs venture farther forward and look where the adult is headed.
+        const int sniff = run.ticks%(4*Hz) - Hz;
+        if (sniff >= 0 && sniff < Hz) {
+            direction = growth < .5f ? towardParent : run.player.direction;
+            const float reach = std::sin(3.141593f*sniff/Hz);
+            feet += Point(Directions[direction])*((3+6*growth)*reach);
+            lift = -3*reach*reach;
+            cubFrame = int(2*reach+.5f);
+        }
+    }
+    gfx::Sprite cub(hero[direction], {64*cubFrame,0,64,64});
     cub.setOrigin(32,32);
     cub.setScale(scale,scale);
-    cub.setPosition(walking + (back-walking)*ride);
+    const Point pose = feet - Point(0,lift);
+    cub.setPosition(pose + (back-pose)*ride);
     if (ride == 0) {
         // A soft contact shadow keeps the small blue silhouette legible on ice.
-        box(t,walking.x-24*scale,walking.y+12*scale,48*scale,8*scale,gfx::Color(13,50,82,65));
+        box(t,feet.x-24*scale,feet.y+12*scale,48*scale,8*scale,gfx::Color(13,50,82,65));
         t.draw(cub);
     }
     for (Fish f : run.fish) {
@@ -219,6 +251,7 @@ void Engine::draw(gfx::RenderTarget& t)
     t.clear(gfx::Color(6,21,38));
     t.setView(hud);
     if (page != Page::Game) pageArt(t);
+    else if (inEpilogue()) epilogue(t);
     else if (session->phase == Phase::Survived || session->phase == Phase::Lost) ending(t);
     else landscape(t);
 }

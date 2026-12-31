@@ -55,6 +55,8 @@ class Texture {
     std::string path;
     Rect region{};
 public:
+    // Apply the shared red-channel tint table to a decoded terrain image.
+    void brightenSnow(const Uint8* lift);
     // Whole images must match exactly. A subregion must fit inside the image.
     bool load(const std::string& path, int width, int height);
     bool load(const std::string& path, int width, int height, int x, int y);
