@@ -58,9 +58,87 @@ void Engine::backdrop(gfx::RenderTarget& t)
     }
 }
 
+void Engine::controls(gfx::RenderTarget& t)
+{
+    const bool intro = page == Page::Intro;
+    const Color divider(61, 93, 113), keyFace(224, 245, 255), keyShadow(101, 156, 179);
+    auto keycap = [&](const std::string& key, float x, float y, float width, bool primary = false) {
+        box(t, x, y-24, width, 54, keyShadow);
+        box(t, x, y-26, width, 50, primary ? Mint : keyFace);
+        label(t, key, x + width/2, y-1, 28, Ink, true);
+    };
+    auto action = [&](float y, const std::string& name, const std::string& hint) {
+        label(t, name, 1018, y-19, 35, Color::White);
+        label(t, hint, 1018, y+23, 28, Light);
+    };
+
+    box(t, 650, 66, 1210, 948, Ink);
+    box(t, 650, 66, 1210, 7, Mint);
+    label(t, intro ? "Your first winter" : "How to play", 712, 144, 55, Mint);
+    const char* keys[] = {"W","A","S","D"};
+    auto movement = [&](float y) {
+        for (int i = 0; i < 4; ++i) keycap(keys[i], 712 + 66.f*i, y, 56);
+    };
+    auto sleep = [&](float y, bool rest) {
+        label(t, rest ? "Hold" : "Tap", rest ? 802 : 818, y, 29, Mint);
+        keycap("Q", 910, y, 56);
+        if (rest) action(y, "Rest on snow", "After a meal, speed up time until dark.");
+        else action(y, "Hibernate", "At night, sleep on white snow until spring.");
+    };
+
+    box(t, 712, 264, 1086, 2, divider);
+    box(t, 712, 791, 1086, 2, divider);
+    if (intro) {
+        label(t, "One meal. A patch of snow. Thirty seconds of daylight.", 712, 218, 31, Sun);
+        movement(356);
+        action(356, "Find a fish", "Swim over it. Save it or eat it with E.");
+        gfx::Sprite fish(food[1]);
+        fish.setScale(4,4);
+        fish.setPosition(1700,316);
+        t.draw(fish);
+        sleep(527, true);
+        sleep(698, false);
+        keycap("Enter", 712, 843, 126, true);
+        label(t, "Begin", 860, 843, 32, Mint);
+        keycap("Esc", 1150, 843, 86);
+        label(t, "Back", 1258, 843, 32);
+        home(t, {737,943}, 21);
+        label(t, "Remember your den. Watch it as the years pass.", 786, 940, 31, Sun);
+    } else {
+        label(t, "Eat or save one meal each winter.", 712, 218, 34, Sun);
+        movement(324);
+        action(324, "Walk or swim", "Arrows work too. Swim over fish to store them.");
+        keycap("E", 910, 427, 56);
+        action(427, "Eat a fish", "Restore stamina before a long swim.");
+        keycap("R", 910, 530, 56);
+        action(530, "Strike a rival for food", "Or leave the shaded tiles to dodge.");
+        sleep(633, true);
+        sleep(736, false);
+
+        keycap("Esc", 712, 843, 86, true);
+        label(t, "Back to menu", 820, 843, 31, Mint);
+        keycap("Space", 1150, 843, 126);
+        label(t, "Pause or resume", 1298, 843, 31);
+        box(t, 716, 928, 24, 24, Color(255,244,76));
+        label(t, "You", 758, 940, 28);
+        box(t, 875, 928, 24, 24, Color(255,164,92));
+        label(t, "Food", 917, 940, 28);
+        home(t, {1085,943}, 17);
+        label(t, "Den", 1120, 940, 28);
+        keycap("M", 1270, 940, 56);
+        label(t, muted ? "Unmute" : "Mute", 1346, 940, 28);
+        keycap(screenKey, 1500, 940, 80);
+        label(t, "Fullscreen", 1600, 940, 28);
+    }
+}
+
 void Engine::pageArt(gfx::RenderTarget& t)
 {
     backdrop(t);
+    if (page == Page::Intro || page == Page::Help) {
+        controls(t);
+        return;
+    }
     if (page == Page::Menu) {
         box(t, 1110, 170, 660, 738, Ink);
         box(t, 1110, 170, 660, 7, Mint);
@@ -76,18 +154,8 @@ void Engine::pageArt(gfx::RenderTarget& t)
     } else {
         box(t, 660, 145, 1200, 775, Ink);
         box(t, 660, 145, 1200, 7, Mint);
-        std::string title, copy, prompt = "Esc   Back to menu";
-        if (page == Page::Intro) {
-            title = "Your first winter";
-            copy = "The little gold house marks your den.\n"
-                   "Try to remember it as the years pass.\n\n"
-                   "Move with WASD. Swim over a fish to store it.\n"
-                   "Eat with E or save it. Either counts as a meal.\n"
-                   "Avoid rival bears or strike with R.\n\n"
-                   "With a meal, hold Q on snow to rest until dark.\n"
-                   "Press Q again at night to sleep through winter.";
-            prompt = "Enter   Begin      /      Esc   Back";
-        } else if (page == Page::Story) {
+        std::string title, copy;
+        if (page == Page::Story) {
             title = "Our changing ice";
             copy = "The white tiles are places where you can sleep.\n"
                    "The blue ice can melt beneath your paws.\n\n"
@@ -96,17 +164,6 @@ void Engine::pageArt(gfx::RenderTarget& t)
                    "The ground it needs keeps disappearing.\n\n"
                    "These ten years tell a story about sea ice loss.\n"
                    "The maps are fictional.";
-        } else if (page == Page::Help) {
-            title = "How to play";
-            copy = "WASD or arrows   Walk. Swim over fish to store them.\n"
-                   "E   Eat a fish to recover stamina. Water drains it fast.\n"
-                   "R   Hit the marked rival or leave its shaded tiles.\n"
-                   "Walk over a fallen rival's meal to eat it.\n"
-                   "Q   Hold to rest on snow. Tap after dark to hibernate.\n"
-                   "You need a meal each year. Sleep to level up.\n"
-                   "Orange marks food. The yellow square is you.\n"
-                   "Space   Pause or resume     Esc   Pause, then leave\n"
-                   + std::string(screenKey) + "   Fullscreen     M   Sound";
         } else {
             title = "Made together";
             copy = "Programming\nDesmond Delaney  /  Jorge Baptista\n\n"
@@ -117,7 +174,7 @@ void Engine::pageArt(gfx::RenderTarget& t)
         }
         label(t, title, 720, 239, 60, Mint);
         label(t, copy, 720, 540, 33);
-        label(t, prompt, 720, 843, 36, Mint);
+        label(t, "Esc   Back to menu", 720, 843, 36, Mint);
     }
     box(t, 1380, 990, 500, 60, Ink);
     label(t, std::string(muted ? "M   Sound off     " : "M   Sound on     ") + screenKey + "   Screen", 1630, 1020, 27, Light, true);

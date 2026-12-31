@@ -25,10 +25,24 @@ async function check(browser) {
   // Control the browser clock and read rendered text without exporting game internals.
   await page.addInitScript(() => {
     const ctx = CanvasRenderingContext2D.prototype;
-    const { fillText, clearRect } = ctx;
+    const { fillText, clearRect, drawImage } = ctx;
+    // Inspect the actual tile destination after the camera translation.
+    window.tileOrigins = [];
+    let newFrame = false;
+    ctx.drawImage = function (image, ...args) {
+      if (newFrame && image.naturalWidth === 256 && image.naturalHeight === 256) {
+        const { e, f } = this.getTransform();
+        window.tileOrigins.push([e + args[4], f + args[5]]);
+        newFrame = false;
+      }
+      return drawImage.call(this, image, ...args);
+    };
     window.labels = [];
     ctx.clearRect = function (...args) {
-      if (this.canvas.id === "game") window.labels = [];
+      if (this.canvas.id === "game") {
+        window.labels = [];
+        newFrame = true;
+      }
       return clearRect.apply(this, args);
     };
     ctx.fillText = function (text, ...args) {
@@ -51,7 +65,17 @@ async function check(browser) {
   const press = async key => { await page.keyboard.press(key); return step(); };
   assert.match(await step(), /Ten winters/);
   await game.locator("#game").focus();
-  assert.match(await press("3"), /How to play/);
+  const help = await press("3");
+  assert.match(help, /How to play/);
+  for (const key of ["W", "A", "S", "D", "E", "R", "Q", "Space", "Esc", "M", "F"]) {
+    assert.ok(help.split("\n").includes(key), "Missing keycap " + key);
+  }
+  assert.match(help, /Hold/);
+  assert.match(help, /Tap/);
+  assert.equal(help.split("\n").filter(label => label === "Q").length, 2);
+  await game.locator("#game").click({ position: { x: 650, y: 470 } });
+  assert.match(await step(), /Unmute/);
+  await press("m");
   assert.match(await press("Escape"), /Fullscreen/);
   assert.match(await press("m"), /Sound off/);
   assert.match(await press("m"), /Sound on/);
@@ -59,10 +83,20 @@ async function check(browser) {
   assert.match(await step(), /Your first winter/);
   await game.locator("#game").click({ position: { x: 420, y: 420 } });
   assert.match(await step(), /Year 1 \/ 10/);
-  await page.keyboard.down("d");
-  await step(2);
+  for (const key of ["d", "s", "w", "a"]) {
+    await page.keyboard.press(key);
+    await step(5);
+  }
+  await page.keyboard.down("s");
+  await step(4);
+  const origins = await game.evaluate(() => window.tileOrigins);
+  for (const axis of [0, 1]) {
+    const offsets = origins.map(pair => pair[axis]);
+    assert.ok(new Set(offsets).size > 1, "Camera did not move");
+    assert.ok(offsets.every(Number.isInteger), "Fractional tile coordinates: " + offsets);
+  }
   await page.click("button");
-  await page.keyboard.up("d");
+  await page.keyboard.up("s");
   const paused = await step();
   assert.match(paused, /Paused/);
   assert.equal(await step(20), paused);

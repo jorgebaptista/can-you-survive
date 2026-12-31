@@ -51,8 +51,14 @@ struct Browser {
             return x >= left && x <= right && std::abs(y - row) <= 42;
         };
         if (engine.page != Engine::Page::Game) {
-            if (engine.page == Engine::Page::Intro && hit(700,1030,843)) engine.key(K::Enter);
-            else if (hit(700,1440,843)) engine.key(K::Escape);
+            if (engine.page == Engine::Page::Intro) {
+                if (hit(700,1030,843)) engine.key(K::Enter);
+                else if (hit(1130,1440,843)) engine.key(K::Escape);
+            } else if (engine.page == Engine::Page::Help) {
+                if (hit(700,1090,843)) engine.key(K::Escape);
+                else if (hit(1250,1480,940)) engine.key(K::M);
+                else if (hit(1481,1820,940)) engine.key(K::F);
+            } else if (hit(700,1140,843)) engine.key(K::Escape);
         } else {
             const auto phase = engine.session->phase;
             if (phase == Phase::Paused && hit(550,1370,693)) engine.key(x < 960 ? K::Space : K::Escape);

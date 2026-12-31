@@ -37,7 +37,9 @@ EM_JS(void, gfxView, (float left, float top, float width, float height), {
     ctx.beginPath();
     ctx.rect(0, y, width, height);
     ctx.clip();
-    ctx.translate(-left, y - top);
+    // Separate drawImage calls can expose the dark background along fractional
+    // tile edges. Snap the whole view once, keeping the simulation continuous.
+    ctx.translate(-Math.round(left), y - Math.round(top));
 });
 
 EM_JS(void, gfxSprite, (const char* path, int sx, int sy, int sw, int sh,

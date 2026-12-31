@@ -66,6 +66,7 @@ private:
     void status(gfx::RenderTarget& target);
     void waking(gfx::RenderTarget& target);
     void pageArt(gfx::RenderTarget& target);
+    void controls(gfx::RenderTarget& target);
     void ending(gfx::RenderTarget& target);
     static void home(gfx::RenderTarget& target, Point p, float radius);
     void mapArt(gfx::RenderTarget& target, const Tilemap& grid, Point top, int size, bool live);
