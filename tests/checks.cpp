@@ -6,6 +6,8 @@
 
 #define CHECK(test) do { if (!(test)) throw std::runtime_error("Failed " #test); } while (false)
 
+#include "stamina.h"
+
 template<class F> void rejects(F action)
 {
     try { action(); } catch (const std::exception&) { return; }
@@ -39,6 +41,7 @@ void scenarios()
     CHECK(world.winters.back().snowCount() == 34);
     CHECK(world.winters.back().at(world.spawns.player) == Terrain::Water);
 
+    staminaChecks();
     Run game(world, 7);
     game.player.origin = game.player.target = {29,29};
     game.tick(1);
@@ -69,7 +72,10 @@ void scenarios()
     CHECK(duel.player.health == 94);
     duel.enemies[0].health = 1;
     duel.attack();
-    CHECK(duel.player.fights == 1 && duel.enemies.size() == 2);
+    CHECK(duel.player.fights == 1 && duel.enemies.size() == 1);
+    CHECK(duel.fish.size() == 1 && !duel.fish.front().sea);
+    for (int i = 0; i < 12*Hz; ++i) duel.tick();
+    CHECK(duel.enemies.size() == 2);
     CHECK(duel.enemies.back().health == 75);
     CHECK(duel.map.at(duel.enemies.back().cell()) != Terrain::Water);
     CHECK(distance(duel.player.cell(), duel.enemies.back().cell()) >= 6);
@@ -91,7 +97,7 @@ void scenarios()
     std::optional<Run> session;
     for (int retry = 0; retry < 2; ++retry) {
         auto& run = session.emplace(world, 42);
-        CHECK(run.year == 1 && run.ticks == 0 && run.player.fish == 3);
+        CHECK(run.year == 1 && run.ticks == 0 && run.player.fish == 0);
         for (int y = 1; y <= Years; ++y) {
             CHECK(run.terrain() == Terrain::Snow && run.year == y);
             if (y > 1) run.pause();
@@ -100,23 +106,35 @@ void scenarios()
             run.hibernate();
             CHECK(run.phase == Phase::Playing);
             run.player.fish = 1;
+            const auto bed = run.player.cell();
+            const auto expected = run.springSnow();
+            CHECK(run.shelterWillMelt() == (bed != expected));
             run.hibernate();
+            if (y < Years) CHECK(run.lastShelter == bed && run.player.cell() == expected);
         }
         CHECK(run.phase == Phase::Survived && run.player.level < Goal);
     }
 }
 
 // Drive only real movement, eating and hibernation actions. No injected food or XP.
-bool play(unsigned seed, Strategy strategy)
+bool play(const World& world, unsigned seed, Strategy strategy, const char* name)
 {
-    World world;
     Run run(world, seed);
+    int elapsed = 0, swimming = 0, waiting = 0, drops = 0;
     for (int i = 0; i < Hz * 600 && run.phase != Phase::Survived; ++i) {
         if (run.phase == Phase::Waking) run.pause();
         if (run.phase == Phase::Lost) break;
         int move = nextMove(run, strategy);
         if (move == HibernateAction) run.hibernate();
-        else run.tick(move);
+        else {
+            ++elapsed;
+            if (move < 0 && !run.player.remaining && !run.dark() &&
+                run.player.fed() && run.terrain() == Terrain::Snow) ++waiting;
+            int meals = run.player.meals;
+            run.tick(move);
+            drops += run.player.meals - meals; // Stored fish are eaten in nextMove.
+            if (run.terrain() == Terrain::Water) ++swimming;
+        }
         for (auto& bear : run.enemies) {
             CHECK(Tilemap::contains(bear.target));
             CHECK(!bear.occupies(run.player.target) && !bear.occupies(run.player.origin));
@@ -124,24 +142,57 @@ bool play(unsigned seed, Strategy strategy)
                 if (&other != &bear) CHECK(!other.occupies(bear.target) && !other.occupies(bear.origin));
         }
     }
-    std::cout << "Seed " << seed << " year " << run.year << " fish " << run.player.caught
+    const char* outcome = run.phase == Phase::Survived ? "survived" :
+        run.phase != Phase::Lost ? "timeout" : run.lostToRival ? "rival" : "exhaustion";
+    std::cout << name << " seed " << seed << " " << outcome << " year " << run.year
+              << " seconds " << elapsed / double(Hz) << " swimming " << swimming / double(Hz)
+              << " fed idle on snow " << waiting / double(Hz) << " fish " << run.player.caught
+              << " kills " << run.player.fights << " drops eaten " << drops
               << " level " << run.player.level << " health " << run.player.health << '\n';
-    std::cout << "Strategy " << int(strategy) << " kills " << run.player.fights << '\n';
-    if (strategy == Strategy::Fish) CHECK(run.player.fights == 0);
+    if (strategy == Strategy::Fish || strategy == Strategy::Cautious) CHECK(run.player.fights == 0);
+    if (strategy == Strategy::Hunter) {
+        CHECK(run.player.caught == 0);
+        if (run.phase == Phase::Survived) CHECK(drops >= Years);
+    }
     CHECK(run.phase == Phase::Lost || run.phase == Phase::Survived);
     return run.phase == Phase::Survived;
+}
+
+// A kill alone must not feed the hunter. Walk onto the drop even with a second rival nearby.
+void droppedMeal(const World& world)
+{
+    Run run(world, 5);
+    run.player.fish = 0;
+    run.player.stamina = 50;
+    Cell drop = run.player.cell() + Directions[2];
+    run.enemies = {Enemy(drop, 1), Enemy(run.player.cell() + Directions[3], 1)};
+    run.enemies.front().health = 1;
+    run.attack();
+    CHECK(run.player.fights == 1 && !run.player.fed());
+    CHECK(run.fish.size() == 1 && !run.fish.front().sea && run.fish.front().cell == drop);
+    for (int i = 0; i < Hz / 2; ++i) run.tick(nextMove(run, Strategy::Hunter));
+    CHECK(run.player.cell() == drop && run.fish.empty());
+    CHECK(run.player.meals == 1 && run.player.stamina > 50);
+    CHECK(run.player.fish == 0 && run.player.caught == 0);
 }
 
 int main() try {
     grids();
     scenarios();
-    int fishingWins = 0;
-    for (unsigned seed : {1, 2, 42}) {
-        if (play(seed, Strategy::Fish)) ++fishingWins;
-        play(seed, Strategy::Mixed);
-        play(seed, Strategy::Fight);
+    World world;
+    droppedMeal(world);
+    struct Policy { Strategy strategy; const char* name; };
+    const Policy policies[] = {
+        {Strategy::Fish, "Fish"}, {Strategy::Mixed, "Mixed"}, {Strategy::Fight, "Fight"},
+        {Strategy::Hunter, "Hunter"}, {Strategy::Cautious, "Cautious"}, {Strategy::Stationary, "Stationary"}
+    };
+    for (auto policy : policies) {
+        int wins = 0;
+        for (unsigned seed : {1, 2, 42, 7, 19})
+            if (play(world, seed, policy.strategy, policy.name)) ++wins;
+        if (policy.strategy == Strategy::Stationary) CHECK(wins == 0);
+        else if (policy.strategy != Strategy::Fight) CHECK(wins >= 1);
     }
-    CHECK(fishingWins >= 1);
     return 0;
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';

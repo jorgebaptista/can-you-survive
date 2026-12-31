@@ -1,18 +1,30 @@
 #include "Engine.h"
+#include <algorithm>
 
 using sf::Color;
 using std::to_string;
 
 namespace {
-const Color Ink(11, 33, 56, 235), Mint(125, 246, 220), Light(203, 229, 244);
+const Color Ink(11, 33, 56, 235), Mint(125, 246, 220), Light(203, 229, 244), Sun(255,209,111);
+
+std::string bearing(Cell from, Cell to)
+{
+    const Cell d = to - from;
+    std::string result;
+    if (d.y) result = to_string(std::abs(d.y)) + (d.y < 0 ? " north" : " south");
+    if (d.x) {
+        if (d.y) result += "   ";
+        result += to_string(std::abs(d.x)) + (d.x < 0 ? " west" : " east");
+    }
+    return result;
+}
 }
 
 void Engine::box(sf::RenderTarget& target, float x, float y, float w, float h, Color color)
 {
-    sf::RectangleShape rect({w, h});
-    rect.setPosition(x, y);
-    rect.setFillColor(color);
-    target.draw(rect);
+    const sf::Vertex vertices[] = {{{x,y},color},{{x+w,y},color},
+                                   {{x+w,y+h},color},{{x,y+h},color}};
+    target.draw(vertices,4,sf::Quads);
 }
 
 void Engine::label(sf::RenderTarget& target, const std::string& value, float x, float y,
@@ -56,13 +68,13 @@ void Engine::pageArt(sf::RenderTarget& t)
         std::string title, copy, prompt = "Esc   Back to menu";
         if (page == Page::Intro) {
             title = "Your first winter";
-            copy = "This patch of snow is home. Remember it.\n\n"
+            copy = "The little gold house marks your den.\n"
+                   "Try to remember it as the years pass.\n\n"
                    "Move with WASD. Swim over a fish to store it.\n"
-                   "Eat with E or keep it for winter.\n"
-                   "Rivals strike after a warning. Step away or fight with R.\n\n"
-                   "After dark, stop on white snow and press Q.\n"
-                   "You need one meal each winter, eaten or stored.\n"
-                   "Sleep to level up. Can you live through all ten?";
+                   "Eat with E or save it. Either counts as a meal.\n"
+                   "Avoid rival bears or strike with R.\n\n"
+                   "With a meal, hold Q on snow to rest until dark.\n"
+                   "Press Q again at night to sleep through winter.";
             prompt = "Enter   Begin      /      Esc   Back";
         } else if (page == Page::Story) {
             title = "Our changing ice";
@@ -75,14 +87,15 @@ void Engine::pageArt(sf::RenderTarget& t)
                    "The maps are fictional.";
         } else if (page == Page::Help) {
             title = "How to play";
-            copy = "WASD or arrows    Move one tile or hold to walk\n"
-                   "E    Eat a fish. Swimming drains stamina fast.\n"
-                   "R    Hit the marked rival. Move away before it strikes.\n"
-                   "A rival drops a meal. Walk over it to eat.\n"
-                   "Q    After 30 seconds, sleep on snow with a meal.\n"
-                   "Orange marks food on the map. Gold marks you.\n"
-                   "Space    Pause or resume      Esc    Pause, then leave\n"
-                   "F11    Fullscreen      M    Sound on or off";
+            copy = "WASD or arrows   Walk. Swim over fish to store them.\n"
+                   "E   Eat a fish to recover stamina. Water drains it fast.\n"
+                   "R   Hit the marked rival or leave its shaded tiles.\n"
+                   "Walk over a fallen rival's meal to eat it.\n"
+                   "Q   Hold to rest on snow. Tap after dark to hibernate.\n"
+                   "You need a meal each year. Sleep to level up.\n"
+                   "Orange marks food. The yellow square is you.\n"
+                   "Space   Pause or resume     Esc   Pause, then leave\n"
+                   "F11   Fullscreen     M   Sound";
         } else {
             title = "Made together";
             copy = "Programming\nDesmond Delaney  /  Jorge Baptista\n\n"
@@ -92,7 +105,7 @@ void Engine::pageArt(sf::RenderTarget& t)
                    "Built with C++ and SFML";
         }
         label(t, title, 720, 239, 60, Mint);
-        label(t, copy, 720, 548, 35);
+        label(t, copy, 720, 540, 33);
         label(t, prompt, 720, 843, 36, Mint);
     }
     box(t, 1380, 990, 500, 60, Ink);
@@ -107,23 +120,37 @@ void Engine::ending(sf::RenderTarget& t)
     bool survived = run.phase == Phase::Survived;
     backdrop(t);
     box(t, 0, 0, 1920, 1080, Color(6,23,48,222));
+    const bool early = !survived && run.year == 1;
+    const bool missedSleep = run.dark() && p.fed() && run.terrain() == Terrain::Snow;
     std::string title = survived ? "You survived. Your home didn't." :
-        "You made it to winter " + to_string(run.year) + ".";
+        early ? "You didn't survive the first winter." : "You reached year " + to_string(run.year) + ".";
     label(t, title, 960, 105, 70, Color::White, true);
     std::string line = survived ? (p.level >= Goal ?
         "You grew stronger. The ice kept shrinking." :
         "You found enough to eat. You couldn't save the ice.") :
-        (!run.lostToRival ? "You ran out of strength. Eat before a long swim." :
-        "A rival struck you down. Back away when the warning fills.");
+        run.lostToRival ? "A rival struck you down. Step away before its warning fills." :
+        "You ran out of strength. Eat before a long swim.";
     label(t, line, 960, 205, 36, Mint, true);
-    auto compare = [&](const Tilemap& grid, int year, float x) {
-        mapArt(t, grid, {x,294}, 13, false);
-        label(t, "Year " + to_string(year) + "   /   " + to_string(grid.snowCount()) + " snow tiles",
-              x+195, 735, 38, Color::White, true);
-    };
-    compare(first, 1, 396);
-    compare(run.map, run.year, 1134);
-    label(t, "The gold mark is where you began.", 960, 806, 32, Color(255,209,111), true);
+    if (early) {
+        mapArt(t, run.map, {435,310}, 13, false);
+        label(t, to_string(run.ticks / Hz) + " seconds", 930, 390, 52, Sun);
+        label(t, p.fed() ? "You had a winter meal." : "You still needed food.", 930, 475, 34);
+        const std::string tip = missedSleep ? "Press Q on snow at night." :
+            !p.fed() ? "Walk over a fish to store it." :
+            run.terrain() != Terrain::Snow ? "Return to white snow early." :
+            "Hold Q to rest between threats.";
+        label(t, tip, 930, 555, 34, Mint);
+        label(t, "The gold house marks your den.", 960, 778, 32, Sun, true);
+    } else {
+        auto compare = [&](const Tilemap& grid, int year, float x) {
+            mapArt(t, grid, {x,294}, 13, false);
+            label(t, "Year " + to_string(year) + "   /   " + to_string(grid.snowCount()) + " snow tiles",
+                  x+195, 735, 38, Color::White, true);
+        };
+        compare(first, 1, 396);
+        compare(run.map, run.year, 1134);
+        label(t, "The gold house marks where you began.", 960, 806, 32, Sun, true);
+    }
     label(t, "Fish caught   " + to_string(p.caught) + "      Rivals defeated   " + to_string(p.fights) +
           "      Level   " + to_string(p.level), 960, 876, 31, Light, true);
     label(t, "Enter   Try again       /       Esc   Menu", 960, 992, 43, Mint, true);
@@ -140,34 +167,109 @@ void Engine::status(sf::RenderTarget& t)
         box(t, x, 76, 254.f * std::min(n,max)/max, 15, color);
     };
     label(t, "Year " + to_string(run.year) + " / " + to_string(Years), 35, 40, 35, Mint);
-    label(t, run.winterHint(), 35, 85, 23);
+    const bool twilight = run.ticks >= Run::Twilight && !run.dark();
+    label(t, run.winterHint(), 35, 85, 23, twilight ? Sun : Color::White);
     bar(360, "Health", p.health, p.maxHealth, Color(251,114,116));
     bar(665, "Stamina", p.stamina, p.maxStamina, Color(255,207,105));
     label(t, "Fish   " + to_string(p.fish), 977, 41, 32);
     label(t, p.fed() ? "Winter meal ready" : "Need a meal", 977, 83, 25, p.fed() ? Mint : Color(255,207,105));
-    label(t, "Level " + to_string(p.level) + (p.level < Goal ? "   /   " + to_string(Goal) : "   Strong"), 1260, 41, 30);
+    label(t, "Level " + to_string(p.level) + (p.level < Goal ? "" : "   Strong"), 1260, 41, 30);
     label(t, "XP   " + to_string(p.xp) + " / " + to_string(p.xpNeed) + "  +" + to_string(p.fish * Player::FishXP), 1260, 83, 25, Light);
     bool wet = run.terrain() == Terrain::Water;
     label(t, wet ? "Water   -16/s" : run.terrain() == Terrain::Snow ? "Snow" : "Thin ice",
           1615, 41, 32, wet ? Color(255,207,105) : Mint);
     label(t, muted ? "Space   /   Muted" : "Space   Pause", 1615, 84, 24, Light);
-    if (!run.notice.empty()) {
-        box(t, 670, 145, 580, 65, Ink);
-        label(t, run.notice, 960, 177, 32, Color::White, true);
-    }
-    if (run.phase == Phase::Paused || run.phase == Phase::Waking) {
-        bool wake = run.phase == Phase::Waking;
-        box(t, 0,120,1920,960, Color(5,22,44,106));
-        box(t, 425, 374, 1070, 404, Ink);
-        label(t, wake ? "Winter " + to_string(run.year) : "Paused", 960, 468, 70, Mint, true);
-        std::string hint = "WASD  Move    E  Eat    R  Hit    Q  Hibernate";
-        if (wake) {
-            int lost = world.winters[run.year-2].snowCount() - run.map.snowCount();
-            hint = to_string(lost) + " more snow tiles disappeared.";
-            if (world.winters[run.year-2].at(world.spawns.player) != Terrain::Water &&
-                run.map.at(world.spawns.player) == Terrain::Water) hint = "Your first den is now open water.";
-        }
-        label(t, hint, 960, 582, 36, Color::White, true);
+    if (run.phase == Phase::Paused) {
+        box(t,0,120,1920,960, Color(5,22,44,106));
+        box(t,425,374,1070,404,Ink);
+        label(t, "Paused", 960, 468, 70, Mint, true);
+        label(t, "WASD  Move    E  Eat    R  Hit    Q  Rest or sleep", 960, 582, 32, Color::White, true);
         label(t, "Space   Continue       /       Esc   Leave run", 960, 693, 37, Mint, true);
+        return;
     }
+    if (run.phase == Phase::Waking) {
+        waking(t);
+        return;
+    }
+
+    std::string hint = run.notice;
+    Color accent = Color::White;
+    if (resting) {
+        hint = "Resting   /   Release Q to wake";
+        accent = Mint;
+    } else if (pendingSleep) {
+        hint = "Sleep when you reach snow";
+    } else if (run.targetIndex() >= 0 && !run.dark() && !p.remaining) {
+        hint = "R to strike   /   Move to dodge";
+        accent = Sun;
+    } else if (hint.empty()) {
+        if (p.stamina <= Run::RestThreshold && p.fish) {
+            hint = "Low stamina   /   E to eat";
+            accent = Sun;
+        } else if (p.stamina <= Run::RestThreshold && p.fed() && !run.dark()) {
+            hint = "Too tired to rest   /   Find food";
+            accent = Sun;
+        } else if (!p.fed() && !run.fish.empty()) {
+            auto distanceTo = [&](Fish f) { return distance(p.cell(), f.cell); };
+            auto food = std::min_element(run.fish.begin(), run.fish.end(),
+                [&](Fish a, Fish b) { return distanceTo(a) < distanceTo(b); });
+            const Point offset = center(food->cell) - camera.getCenter();
+            if (std::abs(offset.x) > 925 || std::abs(offset.y) > 445) {
+                hint = "Food   /   " + bearing(p.cell(), food->cell);
+                accent = Sun;
+            } else if (run.year == 1 && !twilight) {
+                hint = food->sea ? "Swim over a fish to store it" : "Walk over the meal to eat it";
+            }
+        } else if ((twilight || run.dark()) && run.terrain() != Terrain::Snow && p.fed()) {
+            hint = "Snow   /   " + bearing(p.cell(),run.nearestSnow());
+            accent = Sun;
+        } else if (run.dark() && p.fed() && run.shelterWillMelt()) {
+            hint = "Melting   /   Spring snow " + bearing(p.cell(), run.springSnow());
+            accent = Sun;
+        } else if (run.canRest()) {
+            hint = "Hold Q to rest until dark";
+            accent = Mint;
+        } else if (!p.fed() && run.year == 1 && run.ticks < 4 * Hz) {
+            hint = "The gold house is your den";
+        }
+    }
+    if (hint.empty() && twilight && !p.fed()) {
+        hint = "Dusk is near   /   Find a meal";
+        accent = Sun;
+    }
+    if (!hint.empty()) {
+        const float y = p.position().y < camera.getCenter().y - 190 ? 1010.f : 180.f;
+        box(t,528,y-33,864,66,Ink);
+        label(t,hint,960,y,31,accent,true);
+    }
+}
+
+void Engine::waking(sf::RenderTarget& t)
+{
+    const auto& run = *session;
+    const auto& previous = world.winters[run.year-2];
+    const Cell here = run.player.cell();
+    const bool moved = run.lastShelter != here;
+    box(t,0,120,1920,960,Color(5,22,44,136));
+    box(t,236,295,1448,580,Ink);
+    mapArt(t,run.map,{304,380},13,false);
+    auto point = [](Cell cell) { return Point(310.5f,386.5f) + Point(cell)*13.f; };
+    const Point start = point(run.lastShelter), end = point(here);
+    if (moved) {
+        const sf::Vertex route[] = {{start,Sun},{end,Mint}};
+        t.draw(route,2,sf::Lines);
+        box(t,start.x-5,start.y-5,10,10,Sun);
+    }
+    box(t,end.x-7,end.y-7,14,14,Ink);
+    box(t,end.x-5,end.y-5,10,10,Mint);
+    label(t,"Year " + to_string(run.year),775,394,60,Mint);
+    const int lost = previous.snowCount() - run.map.snowCount();
+    std::string headline = to_string(lost) + " more snow tiles disappeared.";
+    if (previous.at(world.spawns.player) != Terrain::Water &&
+        run.map.at(world.spawns.player) == Terrain::Water)
+        headline = "Your first den is now open water.";
+    label(t,headline,775,508,35,Sun);
+    label(t,moved ? "Your shelter melted. You moved" : "Your patch of snow held.",775,603,33);
+    if (moved) label(t,bearing(run.lastShelter,here) + " to reach snow.",775,657,31);
+    label(t,"Space   Continue      /      Esc   Leave run",775,790,31,Mint);
 }

@@ -3,10 +3,25 @@
 
 void Player::drain(Terrain terrain)
 {
-    const int cost = terrain == Terrain::Water ? 16 : 2;
-    if (stamina > maxStamina * .8f) health = std::min(maxHealth, health + 2);
-    if (stamina > 0) stamina = std::max(0, stamina - cost);
-    else hurt(cost);
+    costRemainder += terrain == Terrain::Water ? 16 : 2;
+    const int cost = costRemainder / Hz;
+    costRemainder %= Hz;
+    const int paid = std::min(stamina, cost);
+    stamina -= paid;
+    // Exhaustion bypasses the rival hit animation and healing delay.
+    if (paid < cost) health = std::max(0, health - (cost - paid));
+
+    if (--healWait == 0) {
+        healWait = Hz;
+        if (health > 0 && stamina * 5 > maxStamina * 4)
+            health = std::min(maxHealth, health + 2);
+    }
+}
+
+void Player::hurt(int amount)
+{
+    PolarBear::hurt(amount);
+    healWait = 2 * Hz;
 }
 
 void Player::feed(int energy)
@@ -20,7 +35,7 @@ bool Player::eat()
 {
     if (!fish) return false;
     --fish;
-    feed(20);
+    feed(25);
     xp += FishXP;
     return true;
 }
@@ -39,4 +54,6 @@ void Player::hibernate()
     }
     health = maxHealth;
     stamina = maxStamina;
+    costRemainder = 0;
+    healWait = Hz;
 }

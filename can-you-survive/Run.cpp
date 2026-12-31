@@ -24,20 +24,27 @@ void Run::tell(const std::string& text, Cue sound)
     cue = sound;
 }
 
-Cell Run::nearestSnow() const
+Cell Run::nearestSnow(const Tilemap& grid) const
 {
     Cell best{};
     int steps = 2 * Tilemap::Side;
-    for (Cell p : map.matching(Terrain::Snow)) {
-        const auto delta = player.cell() - p;
-        int cost = std::abs(delta.x) + std::abs(delta.y);
-        if (cost < steps) { best = p; steps = cost; }
+    const auto here = player.cell();
+    for (int y = 0; y < Tilemap::Side; ++y) {
+        for (int x = 0; x < Tilemap::Side; ++x) {
+            int cost = std::abs(here.x-x) + std::abs(here.y-y);
+            if (cost < steps && grid.at({x,y}) == Terrain::Snow) {
+                best = {x,y};
+                steps = cost;
+            }
+        }
     }
     return best;
 }
 
 void Run::beginYear(Cell home)
 {
+    lastShelter = home;
+    returns.clear();
     ticks = attackWait = eatWait = dangerWait = noticeTime = 0;
     notice.clear();
     enemies.clear();
@@ -57,6 +64,18 @@ void Run::pause()
     else if (phase == Phase::Paused || phase == Phase::Waking) phase = Phase::Playing;
 }
 
+bool Run::canRest() const
+{
+    return phase == Phase::Playing && !dark() && player.fed() && !player.remaining &&
+           terrain() == Terrain::Snow && player.stamina > RestThreshold && targetIndex() < 0;
+}
+
+bool Run::shelterWillMelt() const
+{
+    return year < Years && terrain() == Terrain::Snow &&
+           world.winters.at(year).at(player.cell()) != Terrain::Snow;
+}
+
 std::string Run::winterHint() const
 {
     if (!dark()) return "Night in " + std::to_string((Dusk - ticks + Hz - 1) / Hz) + "s";
@@ -70,7 +89,11 @@ void Run::hibernate()
 {
     if (phase != Phase::Playing) return;
     if (!dark() || !player.fed() || player.remaining || terrain() != Terrain::Snow) {
-        tell(winterHint(), Cue::Blocked);
+        if (dark()) tell(winterHint(), Cue::Blocked);
+        else if (!player.fed()) tell("Find a meal first", Cue::Blocked);
+        else if (player.remaining || terrain() != Terrain::Snow) tell("Rest on white snow", Cue::Blocked);
+        else if (targetIndex() >= 0) tell("A rival is too close", Cue::Blocked);
+        else tell("Too tired to rest safely", Cue::Blocked);
         return;
     }
     player.hibernate();
@@ -128,6 +151,7 @@ void Run::attack()
     if (i < 0) { tell("No rival within one tile", Cue::Blocked); return; }
     attackWait = Hz / 2;
     Enemy& bear = enemies[i];
+    player.stamina = std::max(0, player.stamina - 2);
     bear.hurt(player.damage + std::uniform_int_distribution<int>(0,4)(random));
     cue = Cue::Hit;
     if (bear.health) return;
@@ -137,7 +161,8 @@ void Run::attack()
     player.xp += 50 + 10 * year;
     if (std::none_of(fish.begin(), fish.end(), [drop](Fish f){ return f.cell == drop; }))
         fish.push_back({drop, false});
-    spawnEnemy();
+    // Give the player time to retrieve the drop without feeding an endless fight.
+    returns.push_back(ticks + 12 * Hz);
 }
 
 void Run::moveEnemy(Enemy& bear)
@@ -190,7 +215,9 @@ void Run::updateTerrain()
         auto ice = map.matching(Terrain::Ice);
         if (!ice.empty()) map.at(pick(ice)) = Terrain::Water;
     }
-    if (ticks % (4 * Hz)) return;
+    // The first opportunity is always at four seconds. Gaps grow as habitat shrinks.
+    const int interval = (4 + (year - 1) / 4) * Hz;
+    if (ticks < 4 * Hz || (ticks - 4 * Hz) % interval != 0) return;
     auto fishingSpots = [&](Terrain type) {
         auto spots = map.matching(type);
         spots.erase(std::remove_if(spots.begin(), spots.end(), [&](Cell p) {
@@ -230,11 +257,16 @@ void Run::tick(int direction)
     player.advance();
     updateTerrain();
     updateFood();
-    if (ticks % Hz == 0) player.drain(terrain());
+    player.drain(terrain());
+    if (!returns.empty() && ticks >= returns.front()) {
+        spawnEnemy();
+        returns.erase(returns.begin());
+    }
     for (auto& enemy : enemies) {
         if (!player.health) break;
         moveEnemy(enemy);
     }
     if (!player.health) phase = Phase::Lost;
+    if (ticks == Twilight) cue = Cue::Twilight;
     if (ticks == Dusk) cue = Cue::Dusk;
 }

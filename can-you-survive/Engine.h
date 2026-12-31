@@ -14,6 +14,12 @@ private:
     std::optional<Run> session;
     sf::RenderWindow window;
     sf::View hud, camera;
+    // Both maps are visible together on the results screen.
+    struct MapCache {
+        std::array<Terrain, Tilemap::Side * Tilemap::Side> terrain{};
+        sf::VertexArray mesh{sf::Quads, 4 * terrain.size()};
+        int size = 0;
+    } firstMap, currentMap;
     sf::Font font;
     sf::Texture hit;
     std::array<sf::Texture,4> background;
@@ -26,7 +32,9 @@ private:
     int selection = 0, queued = -1;
     std::array<bool, sf::Keyboard::KeyCount> held{};
     bool muted = false, fullscreen = false;
+    unsigned frameLimit = 60;
     bool focused = true;
+    bool resting = false, pendingSleep = false;
     sf::Vector2u windowSize;
     void open();
     void resize(sf::Vector2u size);
@@ -40,8 +48,10 @@ private:
     void draw(sf::RenderTarget& target);
     void landscape(sf::RenderTarget& target);
     void status(sf::RenderTarget& target);
+    void waking(sf::RenderTarget& target);
     void pageArt(sf::RenderTarget& target);
     void ending(sf::RenderTarget& target);
+    static void home(sf::RenderTarget& target, Point p, float radius);
     void mapArt(sf::RenderTarget& target, const Tilemap& grid, Point top, int size, bool live);
     void label(sf::RenderTarget& target, const std::string& value, float x, float y,
                unsigned size, sf::Color color = sf::Color::White, bool middle = false);

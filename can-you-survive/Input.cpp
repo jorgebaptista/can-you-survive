@@ -5,6 +5,7 @@ using K = sf::Keyboard;
 void Engine::clearInput()
 {
     queued = -1;
+    resting = pendingSleep = false;
     held.fill(false);
 }
 
@@ -40,7 +41,7 @@ void Engine::key(K::Key code)
     }
     auto& run = *session;
     if (run.phase == Phase::Lost || run.phase == Phase::Survived) {
-        if (code == K::Enter || code == K::R) reset();
+        if (code == K::Enter) reset();
         else if (code == K::Escape) { session.reset(); page = Page::Menu; selection = 0; }
         return;
     }
@@ -58,6 +59,10 @@ void Engine::key(K::Key code)
         return;
     }
     if (run.phase != Phase::Playing) return;
+    if (code != K::Q) {
+        resting = false;
+        pendingSleep = false;
+    }
     if (code == K::W || code == K::Up) queued = 0;
     if (code == K::S || code == K::Down) queued = 1;
     if (code == K::A || code == K::Left) queued = 2;
@@ -65,6 +70,15 @@ void Engine::key(K::Key code)
     if (code == K::R) run.attack();
     if (code == K::E) run.eat();
     if (code == K::Q) {
+        if (run.canRest()) {
+            resting = true;
+            return;
+        }
+        if (run.dark() && run.player.remaining && run.map.at(run.player.target) == Terrain::Snow) {
+            pendingSleep = true;
+            queued = -1;
+            return;
+        }
         run.hibernate();
         if (run.phase != Phase::Playing) clearInput();
     }
@@ -88,6 +102,7 @@ void Engine::input(const sf::Event& e)
         }
         break;
     case sf::Event::KeyReleased:
+        if (e.key.code == K::Q) resting = false;
         if (e.key.code >= 0 && e.key.code < K::KeyCount) held[e.key.code] = false;
         break;
     default: break;

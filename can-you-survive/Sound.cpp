@@ -38,9 +38,9 @@ Clip effect(float hz, float sweep, float noise)
 void Engine::sound(Cue cue)
 {
 #ifdef _WIN32
-    static const std::array<Clip,5> clips{
+    static const std::array<Clip,6> clips{
         effect(510,1400,.2f), effect(105,-190,1.8f), effect(350,-420,.1f),
-        effect(170,-230,.1f), effect(230,520,.5f)
+        effect(170,-230,.1f), effect(230,520,.5f), effect(680,-860,.06f)
     };
     if (cue != Cue::None)
         PlaySoundA(reinterpret_cast<const char*>(clips.at(int(cue)-1).data()), nullptr,

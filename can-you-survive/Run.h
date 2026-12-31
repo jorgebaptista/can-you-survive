@@ -12,12 +12,14 @@ struct World {
 };
 
 enum class Phase { Playing, Paused, Waking, Lost, Survived };
-enum class Cue { None, Catch, Hit, Dusk, Blocked, Winter };
+enum class Cue { None, Catch, Hit, Dusk, Blocked, Winter, Twilight };
 
 // One self-contained playthrough. No renderer, wall clock or OS input required.
 class Run {
 public:
     static constexpr int Dusk = 30 * Hz;
+    static constexpr int Twilight = Dusk - 5 * Hz;
+    static constexpr int RestThreshold = 20;
     Run(const World& world, unsigned seed);
     Phase phase = Phase::Playing;
     int year = 1, ticks = 0;
@@ -28,6 +30,7 @@ public:
     std::string notice;
     Cue cue = Cue::None;
     bool lostToRival = false;
+    Cell lastShelter;
 
     void tick(int direction = -1);
     void eat();
@@ -38,11 +41,15 @@ public:
     Terrain terrain() const { return map.at(player.cell()); }
     std::string winterHint() const;
     int targetIndex() const;
-    Cell nearestSnow() const;
+    Cell nearestSnow() const { return nearestSnow(map); }
+    Cell springSnow() const { return year < Years ? nearestSnow(world.winters.at(year)) : nearestSnow(); }
+    bool canRest() const;
+    bool shelterWillMelt() const;
 private:
     const World& world;
     std::mt19937 random;
     int attackWait = 0, eatWait = 0, noticeTime = 0, dangerWait = 0;
+    std::vector<int> returns;
     void tell(const std::string& text, Cue sound);
     void beginYear(Cell home);
     bool vacant(Cell p) const;
@@ -50,5 +57,6 @@ private:
     void spawnEnemy();
     void moveEnemy(Enemy& bear);
     void updateFood();
+    Cell nearestSnow(const Tilemap& grid) const;
     void updateTerrain();
 };

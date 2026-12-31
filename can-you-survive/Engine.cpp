@@ -60,7 +60,8 @@ void Engine::open()
                   "Can You Survive?", fullscreen ? sf::Style::Fullscreen : sf::Style::Default);
     if (!window.isOpen()) throw std::runtime_error("Could not create an OpenGL window");
     focused = window.hasFocus();
-    window.setFramerateLimit(60);
+    frameLimit = 60;
+    window.setFramerateLimit(frameLimit);
     window.setKeyRepeatEnabled(false);
     clearInput();
     resize(window.getSize());
@@ -85,7 +86,21 @@ void Engine::tick()
         else if (held[K::D] || held[K::Right]) dir = 3;
     }
     if (!session->player.remaining) queued = -1;
-    session->tick(dir);
+    if (dir >= 0 && !session->player.remaining) resting = pendingSleep = false;
+    // Run each tick, including stamina, melts and enemy warnings. Holding Q
+    // through sunset must never automatically spend the meal and end a year.
+    for (int step = 0; step < 6; ++step) {
+        session->tick(dir);
+        if (!resting || !session->canRest()) {
+            resting = false;
+            break;
+        }
+    }
+    if (pendingSleep && !session->player.remaining) {
+        pendingSleep = false;
+        session->hibernate();
+        if (session->phase != Phase::Playing) clearInput();
+    }
 }
 
 void Engine::run()
@@ -94,13 +109,15 @@ void Engine::run()
     sf::Clock clock;
     double elapsed = 0;
     while (window.isOpen()) {
+        bool active = focused && session && session->phase == Phase::Playing;
         sf::Event event{};
         while (window.pollEvent(event)) {
             input(event);
             if (!window.isOpen()) return;
         }
         // Discard long stalls instead of charging the player for a suspended PC.
-        elapsed += std::min(.2f, clock.restart().asSeconds());
+        const float delta = clock.restart().asSeconds();
+        elapsed = active ? elapsed + std::min(.2f, delta) : 0;
         while (elapsed >= 1.0 / Hz) {
             tick();
             elapsed -= 1.0 / Hz;
@@ -108,6 +125,12 @@ void Engine::run()
         if (session && session->cue != Cue::None) {
             if (!muted) sound(session->cue);
             session->cue = Cue::None;
+        }
+        // Keep static menus, paused games and background windows inexpensive.
+        unsigned limit = !focused ? 10 : session && session->phase == Phase::Playing ? 60 : 24;
+        if (limit != frameLimit) {
+            window.setFramerateLimit(limit);
+            frameLimit = limit;
         }
         draw(window);
         window.display();

@@ -36,6 +36,88 @@ struct Playtest {
             ev.key.code = key;
             e.input(ev);
         };
+        auto pressQ = [&] { event(sf::Event::KeyPressed, K::Q); };
+        auto releaseQ = [&] { event(sf::Event::KeyReleased, K::Q); };
+        auto& rest = e.session.emplace(e.world, 1u);
+        rest.enemies.clear();
+        pressQ();
+        if (e.resting) throw std::runtime_error("Rested without a meal");
+        releaseQ();
+        rest.player.fish = 1;
+        pressQ();
+        e.tick();
+        if (rest.ticks != 6) throw std::runtime_error("Rest did not advance");
+        capture("rest");
+        releaseQ();
+        e.tick();
+        if (rest.ticks != 7) throw std::runtime_error("Rest continued on release");
+        pressQ();
+        event(sf::Event::LostFocus);
+        event(sf::Event::GainedFocus);
+        if (e.resting || rest.phase != Phase::Paused) throw std::runtime_error("Rest on focus loss");
+        e.key(K::Space);
+        pressQ();
+        rest.enemies.emplace_back(rest.player.cell() + Directions[3], 1);
+        e.tick();
+        if (e.resting || rest.ticks != 8) throw std::runtime_error("Skipped rival warning");
+        releaseQ();
+        for (int i = 0; i < Enemy::Warning/2; ++i) e.tick();
+        capture("threat");
+        rest.enemies.emplace_back(rest.player.cell() + Directions[2], 1);
+        for (auto& bear : rest.enemies) bear.windup = Enemy::Warning - 5;
+        capture("surrounded");
+        rest.enemies.clear();
+        rest.player.stamina = Run::RestThreshold + 1;
+        pressQ();
+        for (int i = 0; i < Hz; ++i) e.tick();
+        if (e.resting || rest.player.stamina > Run::RestThreshold)
+            throw std::runtime_error("Low stamina rest");
+        releaseQ();
+        rest.player.stamina = 80;
+        rest.ticks = Run::Dusk - 3;
+        pressQ();
+        e.tick();
+        pressQ();
+        if (e.resting || !rest.dark() || rest.ticks != Run::Dusk || rest.phase != Phase::Playing)
+            throw std::runtime_error("Rest skipped night");
+        releaseQ();
+        pressQ();
+        if (rest.phase != Phase::Waking) throw std::runtime_error("Night Q failed");
+        for (bool cancel : {false,true}) {
+            e.reset();
+            auto& step = *e.session;
+            step.enemies.clear();
+            step.player.fish = 1;
+            step.map.at(step.player.cell() + Directions[3]) = Terrain::Snow;
+            pressQ();
+            e.key(K::D);
+            e.tick();
+            if (e.resting || step.ticks != 1) throw std::runtime_error("Movement during rest");
+            releaseQ();
+            step.ticks = Run::Dusk;
+            pressQ();
+            releaseQ();
+            if (!e.pendingSleep) throw std::runtime_error("Last step ignored");
+            if (cancel) e.key(K::A);
+            for (int i = 0; i < Hz/2; ++i) e.tick();
+            if (step.phase != (cancel ? Phase::Playing : Phase::Waking))
+                throw std::runtime_error("Last step sleep failed");
+        }
+        e.reset();
+        auto& edge = e.session.emplace(e.world, 1u);
+        for (int i = 0; i < 90; ++i) edge.tick(0);
+        e.key(K::E);
+        capture("north");
+        edge.enemies = {Enemy(edge.player.cell() + Directions[3], 1)};
+        e.tick();
+        capture("north-threat");
+        edge.enemies.front().windup = Enemy::Warning - 1;
+        edge.player.health = 1;
+        e.tick();
+        e.key(K::R);
+        if (edge.phase != Phase::Lost) throw std::runtime_error("Retried after a fatal hit");
+        e.reset();
+        e.session.emplace(e.world, 2u);
         event(sf::Event::KeyPressed, K::D);
         event(sf::Event::KeyReleased, K::D);
         e.tick();
@@ -67,20 +149,25 @@ struct Playtest {
         for (int i = 0; i < Hz*180 && e.session->phase == Phase::Playing; ++i) e.tick();
         if (e.session->phase != Phase::Lost) throw std::runtime_error("Idle run did not end");
         capture("lost");
+        e.key(K::R);
+        if (e.session->phase != Phase::Lost) throw std::runtime_error("Attack skipped the ending");
         std::ofstream clip;
         if (record) clip.open("walk.rgba", std::ios::binary);
         size(1366,768);
         for (int retry = 0; retry < 2; ++retry) {
             e.key(K::Enter);
             auto& game = *e.session;
-            if (game.year != 1 || game.player.xp || game.player.fish != 3 || game.ticks)
+            if (game.year != 1 || game.player.xp || game.player.fish != 0 || game.ticks)
                 throw std::runtime_error("Retry failed");
             // Use reproducible inputs, including a real return to snow each winter.
             e.session.emplace(e.world, retry ? 42u : 2u);
             auto& attempt = *e.session;
             for (int step = 0; step < 600*Hz && attempt.phase != Phase::Survived; ++step) {
                 if (attempt.phase == Phase::Lost) throw std::runtime_error("Fishing run ended early");
-                if (attempt.phase == Phase::Waking) e.key(K::Space);
+                if (attempt.phase == Phase::Waking) {
+                    if (!retry && attempt.year == 10) capture("wake");
+                    e.key(K::Space);
+                }
                 int move = nextMove(attempt);
                 if (move == HibernateAction) {
                     e.draw(t);
@@ -99,8 +186,8 @@ struct Playtest {
                 e.tick();
                 if (step % 60 == 0) { e.draw(t); t.display(); }
                 if (!retry && attempt.year == 7) {
-                    if (attempt.ticks == 640) capture("journey");
-                    if (record && attempt.ticks >= 240 && attempt.ticks < 600 && attempt.ticks % 4 == 0) {
+                    if (attempt.ticks == 840) capture("journey");
+                    if (record && attempt.ticks >= 720 && attempt.ticks < 1080 && attempt.ticks % 4 == 0) {
                         e.draw(t);
                         t.display();
                         auto pixels = t.getTexture().copyToImage();
@@ -111,6 +198,8 @@ struct Playtest {
             }
             if (attempt.phase != Phase::Survived) throw std::runtime_error("Ten winters failed");
             capture("ending");
+            e.key(K::R);
+            if (attempt.phase != Phase::Survived) throw std::runtime_error("Attack skipped the ending");
         }
         e.key(K::Escape);
         if (e.session || e.page != Engine::Page::Menu) throw std::runtime_error("Menu failed");
