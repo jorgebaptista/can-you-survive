@@ -1,112 +1,79 @@
 #include "Tilemap.h"
-//Constructor, y used to select map.txt to draw from
-Tilemap::Tilemap(int y)
+#include <algorithm>
+#include <fstream>
+#include <stdexcept>
+
+namespace {
+std::vector<std::string> rows(std::istream& input, const std::string& file, bool full)
 {
-	//Used to draw map
-	std::ifstream mapFile("map.txt");
-	mapFile.close();
-	
-	if (y == 1) {
-		mapFile.open("map.txt", std::ifstream::in);
-	}
-	if (y == 2) {
-		mapFile.open("map2.txt", std::ifstream::in); // open map text file
-	}
-	if (y == 3) {
-		mapFile.open("map3.txt", std::ifstream::in);
-	}
-	if (y == 4) {
-		mapFile.open("map4.txt", std::ifstream::in); // open map text file
-	}
-	if (y == 5) {
-		mapFile.open("map5.txt", std::ifstream::in);
-	}
-	if (y == 6) {
-		mapFile.open("map6.txt", std::ifstream::in); // open map text file
-	}
-	if (y == 7) {
-		mapFile.open("map7.txt", std::ifstream::in);
-	}
-	if (y == 8) {
-		mapFile.open("map8.txt", std::ifstream::in); // open map text file
-	}
-	if (y == 9) {
-		mapFile.open("map9.txt", std::ifstream::in);
-	}
-	if (y == 10) {
-		mapFile.open("map10.txt", std::ifstream::in); // open map text file
-	}
-
-
-	Vector2f tilePosition (0, 0); // first tile position at 0, 0
-	// if text file exists
-	if (mapFile.is_open())
-	{
-		std::string line; // create a blank line to store each line of the map file
-
-		int row = 0; // starts on row 0
-
-		// for each line in the text file
-		for (line; getline(mapFile, line);)
-		{
-			map.push_back(std::vector<Tile*>()); // push back a new vector of tiles
-
-			m_bounds.y++;
-
-			// for each character in that string
-			for (char& t : line)
-			{
-				Tile::terrainType terrain = Tile::terrainType::SNOW; //default
-				
-				// each character represents a specific terrain type
-				switch (t)
-				{
-				case '0':
-					terrain = Tile::terrainType::SNOW;
-					break;
-				case '1':
-					terrain = Tile::terrainType::ICE;
-					break;
-				case '2':
-					terrain = Tile::terrainType::WATER;
-					break;
-				default:
-					std::cout << "No terrain type for character: " << t << "at position x: " << tilePosition.x << " y: " << tilePosition.y; // debug
-					break;
-				}
-
-				Tile* tile = new Tile(tilePosition, terrain); // create a new tile
-
-				tilePosition.x += 128; // increment next tile position by the size of last tile
-
-				map[row].push_back(tile); // push new tile into vector of tiles
-			}
-			tilePosition = Vector2f(0, tilePosition.y + 128); // increment next tile position by the size of last tile
-			row++; // increment row
-		}
-
-		m_bounds.x = line.size();
-	}
-	else std::cout << "Cannot find file."; //debug can't find file
-
-	mapFile.close();
-
-	m_bounds.x *= 128;
-	m_bounds.y *= 128;
+    std::vector<std::string> result;
+    std::string line;
+    while (std::getline(input, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty() || line.size() > Tilemap::Side || result.size() == Tilemap::Side ||
+            (full && line.size() != Tilemap::Side) ||
+            (!result.empty() && line.size() != result.front().size()) ||
+            line.find_first_not_of("012") != std::string::npos)
+            throw std::runtime_error(file + " - invalid row " + std::to_string(result.size()+1));
+        result.push_back(line);
+    }
+    if (input.bad() || result.empty() || (full && result.size() != Tilemap::Side))
+        throw std::runtime_error(file + " - missing, unreadable or incomplete grid");
+    return result;
 }
 
-std::vector<std::vector<Tile*>> Tilemap::getMap()
+int indexOf(Cell p)
 {
-	return map;
+    if (!Tilemap::contains(p)) throw std::out_of_range("Tile outside the map");
+    return p.y * Tilemap::Side + p.x;
+}
 }
 
-void Tilemap::ChangeTileTerrain(int y, int x, Tile::terrainType terrain)
+Tilemap::Tilemap(int year)
 {
-	// Change the tile terrain type at this specific position
-	map[y][x]->ChangeType(terrain);
+    if (year < 1 || year > Years) throw std::out_of_range("Invalid winter");
+    std::string name = year == 1 ? "map.txt" : "map" + std::to_string(year) + ".txt";
+    std::ifstream input(name);
+    *this = Tilemap(input, name);
 }
 
-Vector2f Tilemap::getMapBounds()
+Tilemap::Tilemap(std::istream& input, const std::string& file)
 {
-	return m_bounds;
+    int i = 0;
+    for (const auto& line : rows(input, file, true))
+        for (char c : line) tiles[i++] = static_cast<Terrain>(c - '0');
+}
+
+bool Tilemap::contains(Cell p) { return p.x >= 0 && p.y >= 0 && p.x < Side && p.y < Side; }
+Terrain& Tilemap::at(Cell p) { return tiles[indexOf(p)]; }
+Terrain Tilemap::at(Cell p) const { return tiles[indexOf(p)]; }
+int Tilemap::snowCount() const { return int(std::count(tiles.begin(), tiles.end(), Terrain::Snow)); }
+
+std::vector<Cell> Tilemap::matching(Terrain type) const
+{
+    std::vector<Cell> cells;
+    for (int i = 0; i < Side * Side; ++i)
+        if (tiles[i] == type) cells.emplace_back(i % Side, i / Side);
+    return cells;
+}
+
+Spawns readSpawns(std::istream& input)
+{
+    Spawns result{};
+    int players = 0, y = 0;
+    for (const auto& line : rows(input, "objects.txt", false)) {
+        for (int x = 0; x < int(line.size()); ++x) {
+            if (line[x] == '1') { result.player = {x, y}; ++players; }
+            if (line[x] == '2') result.enemies.emplace_back(x, y);
+        }
+        ++y;
+    }
+    if (players != 1) throw std::runtime_error("objects.txt - expected exactly one player");
+    return result;
+}
+
+Spawns loadSpawns()
+{
+    std::ifstream input("objects.txt");
+    return readSpawns(input);
 }

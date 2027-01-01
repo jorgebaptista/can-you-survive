@@ -1,242 +1,143 @@
 #include "Engine.h"
 
-void Engine::input()
+using K = gfx::Keyboard;
+
+void Engine::clearInput()
 {
-	//Event variable
-	Event event;
-
-	while (m_Window.pollEvent(event))
-	{
-		if (m_State == GameState::MENU)
-		{
-			if (Keyboard::isKeyPressed(Keyboard::Escape))
-			{
-				if (select == true) {
-					select = false;
-					playText.setString(playStream.str());
-					playText.setPosition(550, 400);
-					playText.setCharacterSize(75);
-				}
-			}
-			if (Keyboard::isKeyPressed(Keyboard::Num1) && select == false)
-			{
-				m_State = GameState::INTRO;
-				m_WaitTimer = m_PauseTime;
-
-			}
-			if (Keyboard::isKeyPressed(Keyboard::Num2) && select == false)
-			{
-				playText.setString(aboutStream.str());
-				select = true;
-				playText.setPosition(500, 100);
-				playText.setCharacterSize(25);
-			}
-			if (Keyboard::isKeyPressed(Keyboard::Num3) && select == false)
-			{
-				playText.setString(instructionsStream.str());
-				select = true;
-				playText.setPosition(500, 100);
-				playText.setCharacterSize(35);
-			}
-			if (Keyboard::isKeyPressed(Keyboard::Num4) && select == false) {
-				playText.setString(referenceStream.str());
-				select = true;
-				playText.setPosition(500, 100);
-				playText.setCharacterSize(25);
-			}
-			if (Keyboard::isKeyPressed(Keyboard::Num5) && select == false) {
-				m_Window.close();
-			}
-		}
-		//Intro m_State input
-		if (m_State == GameState::INTRO)
-		{
-			//Pressing lets player enter game
-			if (Keyboard::isKeyPressed(Keyboard::Enter))
-			{
-				m_State = GameState::PLAYING;
-				pause == false;
-			}
-		}
-		if (m_State != GameState::MENU)
-		{
-			if (Keyboard::isKeyPressed(Keyboard::Escape))
-			{
-				m_Window.close();
-			}
-		}
-		if (m_State == GameState::PLAYING)
-		{
-
-			//Used to pause the game
-			if (Keyboard::isKeyPressed(Keyboard::Space))
-			{
-				//Add wait timer to stop input being reread
-				if (m_WaitTimer + 0.1 < m_PauseTime)
-				{
-					if (pause == false)
-					{
-						pause = true;
-						m_WaitTimer = m_PauseTime;
-					}
-					else
-					{
-						pause = false;
-						m_WaitTimer = m_PauseTime;
-					}
-					cout << pause << endl;
-				}
-				pauseText1.setString(pauseStream.str());
-				pauseText1.setPosition(800, 400);
-				pauseText2.setString(pauseStream.str());
-				pauseText2.setPosition(805, 405);
-
-			}
-			//if the game is not paused, allow player movement
-			if (pause == false)
-			{
-				//Allow player to move using WASD
-				if (Keyboard::isKeyPressed(Keyboard::W))
-				{
-					pPlayer->moveUp();
-				}
-				else
-				{
-					pPlayer->stopUp();
-				}
-
-				if (Keyboard::isKeyPressed(Keyboard::S))
-				{
-					pPlayer->moveDown();
-				}
-				else
-				{
-					pPlayer->stopDown();
-				}
-
-				if (Keyboard::isKeyPressed(Keyboard::A))
-				{
-					pPlayer->moveLeft();
-				}
-				else
-				{
-					pPlayer->stopLeft();
-				}
-
-				if (Keyboard::isKeyPressed(Keyboard::D))
-				{
-					pPlayer->moveRight();
-				}
-				else
-				{
-					pPlayer->stopRight();
-				}
-				//Eat fish
-				if (Keyboard::isKeyPressed(Keyboard::E))
-				{
-					if (m_EatTimer + 0.5 < m_TimeAsSeconds)
-					{
-						pPlayer->EatFish();
-						m_EatTimer = m_TimeAsSeconds;
-					}
-				}
-				//Attack with R
-				if (Keyboard::isKeyPressed(Keyboard::R))
-				{
-					//Check if enough time has passed to attack
-					if (m_AttackTimer + 0.5 < m_TimeAsSeconds)
-					{
-						//Run through polar bear list and see which are close enough to attack
-						list<PolarBear*>::const_iterator iter;
-						for (iter = lpPolarBears.begin(); iter != lpPolarBears.end(); ++iter)
-						{
-							Vector2f eCenter = (*iter)->getCenter();
-							//Get the center of the polar bear and compare it to player
-							std::cout << eCenter.x << " " << eCenter.y << endl;
-							if (pPlayer->getCenter() != (*iter)->getCenter())
-							{
-								//Return player center
-								Vector2f pCenter = pPlayer->getCenter();
-								std::cout << endl;
-								//for loops to scan around player for enemy
-								for (int i = pCenter.x - 128; i < pCenter.x + 129; i = i + 128)
-								{
-									for (int j = pCenter.y - 128; j < pCenter.y + 129; j = j + 128)
-									{
-										std::cout << i << " " << j << endl;
-										//If enemy is found, attack that enemy
-										if (i - 1 <= eCenter.x && i + 1 >= eCenter.x && j - 1 <= eCenter.y && j + 1 >= eCenter.y)
-										{
-											//Run the attack function for both player and enemy and reduce health by the returned amount
-											int damage = 0;
-											damage = pPlayer->Attack();
-											(*iter)->ReduceHealth(damage);
-											//If the enemy has health, retailiate, if not, die and give player xp
-											if ((*iter)->getHealth() > 0)
-											{
-												damage = (*iter)->Attack();
-												pPlayer->ReduceHealth(damage);
-											}
-											else
-											{
-												pPlayer->addXP(50 + (10 * year));
-											}
-										}
-									}
-								}
-							}
-						}
-						//cout << eCenter.x << " " << eCenter.y << endl;
-						m_AttackTimer = m_TimeAsSeconds;
-					}
-
-				}
-				//Hibernate function, ends the year
-				if (Keyboard::isKeyPressed(Keyboard::Q))
-				{
-					//Check the player's location, see if they can hibernate based on terrain and time passed
-					if (pPlayer->getTerrain() == Tile::terrainType::SNOW && m_SeasonTimer > 30)
-					{
-						//Player hibernate function
-						pPlayer->Hibernate();
-						//Check if the player has levelled up
-						pPlayer->CheckIfLevelUp();
-						//Reset seasonTimer
-						m_SeasonTimer = 0;
-						//Increment year
-						year++;
-						if (year == 11)
-						{
-							m_State = GameState::END;
-						}
-						else
-						{
-							//When year increases, level up enemies
-							std::list<Enemy*>::const_iterator iterE;
-							for (iterE = lpEnemy.begin(); iterE != lpEnemy.end(); ++iterE)
-							{
-								float x = (*iterE)->getCenter().x;
-								float y = (*iterE)->getCenter().y;
-								(*iterE)->LevelUp();
-							}
-							//Attempting to reload tilemap with restored ice blocks
-							tileMap = new Tilemap(year);
-							pauseText1.setString(loadedStream.str());
-							pauseText1.setPosition(700, 300);
-							pauseText2.setString(loadedStream.str());
-							pauseText2.setPosition(705, 305);
-							pause = true;
-
-							// Reset all sea fish
-							for (iterSF = lpSeaFish.begin(); iterSF != lpSeaFish.end(); iterSF++)
-							{
-								(*iterSF)->setActive(false);
-								(*iterSF)->setPosition(-1000, -1000);
-							}
-						}
-					}
-				}
-			}
-		}
-	}
+    queued = -1;
+    resting = pendingSleep = false;
+    held.fill(0);
+    pressOrder = 0;
 }
+
+void Engine::menuChoice(int choice)
+{
+    switch (choice) {
+    case 0: mode = Mode::Story; page = Page::Intro; break;
+    case 1: mode = Mode::Survival; page = Page::Intro; break;
+    case 2: page = Page::Help; break;
+    case 3: page = Page::Story; break;
+    case 4: page = Page::Credits; break;
+#ifdef __EMSCRIPTEN__
+    case 5: toggleScreen(); break;
+#else
+    case 5: window.close(); break;
+#endif
+    }
+}
+
+void Engine::key(K::Key code)
+{
+#ifdef __EMSCRIPTEN__
+    if (code == K::F) { toggleScreen(); return; }
+#else
+    if (code == K::F11) { fullscreen = !fullscreen; open(); return; }
+#endif
+    if (code == K::M) { muted = !muted; syncAudio(); return; }
+    if (page == Page::Menu) {
+        if (code == K::Up || code == K::W) selection = (selection+MenuItems-1) % MenuItems;
+        if (code == K::Down || code == K::S) selection = (selection+1) % MenuItems;
+        if (code >= K::Num1 && code <= K::Num6) menuChoice(code - K::Num1);
+        else if (code == K::Enter) menuChoice(selection);
+        return;
+    }
+    if (page != Page::Game) {
+        if (code == K::Escape) page = Page::Menu;
+        else if (code == K::Enter) {
+            if (page == Page::Intro) reset();
+            else page = Page::Menu;
+        }
+        return;
+    }
+    auto& run = *session;
+    if (inEpilogue()) {
+        if (code == K::Enter || code == K::Escape) epilogueTime = EpilogueDuration;
+        return;
+    }
+    if (run.phase != Phase::Playing && code == K::Escape) {
+        sound.stopAll();
+        session.reset();
+        winterStart.reset();
+        page = Page::Menu;
+        selection = 0;
+        clearInput();
+        return;
+    }
+    if (run.phase == Phase::Lost || run.phase == Phase::Survived) {
+        if (run.phase == Phase::Lost && code == K::Enter && winterStart) {
+            sound.stopAll();
+            session.emplace(*winterStart);
+            guide.reset();
+            snuggle = 0;
+            elapsed = 0;
+            clearInput();
+        } else if ((run.phase == Phase::Survived && code == K::Enter) ||
+                   (run.phase == Phase::Lost && code == K::Num1)) reset();
+        return;
+    }
+    if (code == K::Space || code == K::Escape) {
+        clearInput();
+        held[code] = ++pressOrder;
+        run.pause();
+        // A resumed step can land before the next frame's audio update.
+        syncAudio();
+        return;
+    }
+    if (run.phase != Phase::Playing) return;
+    if (code == K::E && run.story()) return;
+    if (code != K::Q) {
+        resting = false;
+        pendingSleep = false;
+    }
+    if (code == K::W || code == K::Up) queued = 0;
+    if (code == K::S || code == K::Down) queued = 1;
+    if (code == K::A || code == K::Left) queued = 2;
+    if (code == K::D || code == K::Right) queued = 3;
+    if (code == K::R) run.attack();
+    if (code == K::E) run.eat();
+    if (code == K::Q) {
+        queued = -1;
+        if (run.player.remaining && run.shelter(run.player.target)) pendingSleep = true;
+        else requestSleep();
+    }
+}
+
+void Engine::focus(bool active)
+{
+    focused = active;
+    elapsed = 0;
+    syncAudio();
+    if (active) return;
+    clearInput();
+    if (session && session->phase == Phase::Playing) session->pause();
+}
+
+void Engine::button(K::Key code, bool down)
+{
+    if (code < 0 || code >= K::KeyCount) return;
+    if (!down) {
+        if (code == K::Q) {
+            resting = false;
+            if (session && !session->dark()) pendingSleep = false;
+        }
+        held[code] = false;
+    } else if (focused && !held[code]) {
+        held[code] = ++pressOrder;
+        key(code);
+    }
+}
+
+#ifndef __EMSCRIPTEN__
+void Engine::input(const sf::Event& e)
+{
+    switch (e.type) {
+    case sf::Event::Closed: window.close(); break;
+    case sf::Event::Resized: resize({e.size.width, e.size.height}); break;
+    case sf::Event::LostFocus: focus(false); break;
+    case sf::Event::GainedFocus: focus(true); break;
+    case sf::Event::KeyPressed: button(e.key.code, true); break;
+    case sf::Event::KeyReleased: button(e.key.code, false); break;
+    default: break;
+    }
+}
+#endif

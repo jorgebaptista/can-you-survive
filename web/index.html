@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Can You Survive?</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="game.js"></script>
+  <script defer src="controls.js"></script>
+  <script defer src="loader.js"></script>
+</head>
+<body>
+  <main>
+    <canvas id="game" width="1920" height="1080" tabindex="0"
+            aria-label="Can You Survive?" aria-describedby="keys"></canvas>
+    <p id="keys" hidden>
+      Click the game or press Tab to focus. Use arrows or WASD to move or navigate,
+      Enter to select, Space to pause and F for fullscreen.
+    </p>
+    <p id="status" role="status" hidden>Fullscreen unavailable here. Try the player’s fullscreen button.</p>
+    <div id="cover">
+      <div id="loading" role="status">Loading…</div>
+      <div id="failure" hidden>
+        <p id="message" role="alert"></p>
+        <button id="reload" type="button" aria-describedby="message">Reload game</button>
+      </div>
+      <noscript>Enable JavaScript and reload to play.</noscript>
+    </div>
+  </main>
+</body>
+</html>

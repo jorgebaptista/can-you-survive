@@ -1,450 +1,272 @@
 #include "Engine.h"
+#include <algorithm>
+#include <stdexcept>
+
+namespace {
+void load(gfx::Texture& texture, const std::string& name, unsigned width, unsigned height)
+{
+    auto path = "graphics/" + name + ".png";
+#ifdef __EMSCRIPTEN__
+    if (!texture.load(path, width, height))
+#else
+    if (!texture.loadFromFile(path) || texture.getSize() != sf::Vector2u(width, height))
+#endif
+        throw std::runtime_error("Missing or invalid image - " + path);
+}
+
+// The three paintings share the same snow at the edges. Lift pale blues
+// once at load time, keeping deep water, turquoise ice and sprite art intact.
+void loadTile(gfx::Texture& texture, const std::string& name)
+{
+    std::array<gfx::Uint8,256> lift{};
+    for (int i = 0; i < 256; ++i) lift[i] = gfx::Uint8(std::clamp(i-58, 0, 112));
+#ifdef __EMSCRIPTEN__
+    load(texture, name, 256, 256);
+    texture.brightenSnow(lift.data());
+#else
+    const auto path = "graphics/" + name + ".png";
+    sf::Image image;
+    if (!image.loadFromFile(path) || image.getSize() != sf::Vector2u(256,256))
+        throw std::runtime_error("Missing or invalid image - " + path);
+    for (unsigned y = 0; y < 256; ++y) {
+        for (unsigned x = 0; x < 256; ++x) {
+            auto c = image.getPixel(x,y);
+            const int amount = lift[c.r];
+            auto brighten = [amount](int v){ return sf::Uint8(v + (255-v)*amount/255); };
+            image.setPixel(x,y,{brighten(c.r),brighten(c.g),brighten(c.b),c.a});
+        }
+    }
+    if (!texture.loadFromImage(image)) throw std::runtime_error("Cannot display " + path);
+#endif
+}
+}
 
 Engine::Engine()
 {
-	/***** Game Window and Views *****/
-
-	// Get the width and height of the screen and apply it  to x and y of the resolution variable.
-	m_Resolution.x = VideoMode::getDesktopMode().width;
-	m_Resolution.y = VideoMode::getDesktopMode().height;
-
-	// Create the m_Window with a title and in full screen and store it in the variable
-	m_Window.create(VideoMode(m_Resolution.x, m_Resolution.y), "Can You Survive?", Style::Fullscreen);
-
-	/** Setup the views **/
-	// Main view
-	m_MainView.reset(FloatRect(0, 0, m_Resolution.x, m_Resolution.y));
-	// Blackout view
-	m_BlackoutView.reset(FloatRect(0, 0, m_Resolution.x, m_Resolution.y));
-	// HUD view
-	m_HudView.reset(FloatRect(0, 0, m_Resolution.x, m_Resolution.y));
-
-	// Initial m_State of game is Paused
-	m_State = GameState::MENU;
-
-	/***** Game Properties Set up *****/
-
-	// timers
-	m_TimeAsSeconds = 0;
-	m_PauseTime = 0;
-	m_TileChangeTimer = 0;
-	m_SeasonTimer = 0;
-	m_WaitTimer = 0;
-
-	m_FishTimer = 0;
-
-	// Pause booleans
-	pause = false;
-	select = false;
-
-	randnum = 0;
-
-	year = 1; // Set initial year to 1
-
-	// Point tilemap to a new object
-	tileMap = new Tilemap(year);
-
-	// Save map boundaries for future use such as camera and player block
-	mapBounds = tileMap->getMapBounds();
-
-	/***** Characters Properties Set up *****/
-
-	pPlayer = nullptr;
-
-	staminaDecrease = 2.f;
-	m_AttackTimer = 0;
-	m_EatTimer = 0;
-
-	// Create a stream object and open objects.txt file
-	std::ifstream objectFile("objects.txt");
-
-	// Open the text file
-	if (objectFile.is_open())
-	{
-		Vector2f objectPosition(0, 0); // first tile position at 0, 0
-
-		std::string line; // Create a string to access each line of the document
-
-		int row = 0; // first row
-
-		// Iterate through the lines of the text file
-		for (line; getline(objectFile, line);)
-		{
-			// If the object position is outside map bounds on Y
-			if (objectPosition.y > mapBounds.y)
-			{
-				// Display error to console
-				std::cout << "Row size of objects.txt file cannot be greater than bounds of map.\n";
-				return; // stop program
-			}
-			// For each letter in this line
-			for (char& t : line)
-			{
-				// If the object position is outside the map bounds on X
-				if (objectPosition.x > mapBounds.x)
-				{
-					// Displayer error to console
-					std::cout << "Column size of objects.txt file cannot be greater than bounds of map.\n";
-					return; // stop the program
-				}
-				// Switch character check if it's....
-				switch (t)
-				{
-					// If it's the player
-				case '1':
-					// If player is pointing to a null pointer, i.e., no player yet
-					if (pPlayer == nullptr)
-					{
-						// Create a new player and point to it
-						pPlayer = new Player(objectPosition);
-						// push player to list of polar bears
-						lpPolarBears.push_back(pPlayer);
-					}
-					// If there is already a player created
-					else
-					{
-						// Displayer an error and stop the program.
-						std::cout << "There can only be one player. Please check objects.txt file, there shouldn't be more than one 1 char.\n";
-						return;
-					}
-					break;
-					// If it's an enemy
-				case '2':
-					// Create a new enemy on the same position as the position in the text file
-					Enemy * enemy = new Enemy(objectPosition);
-					lpPolarBears.push_back(enemy); // push it to the polar bear list
-					lpEnemy.push_back(enemy); // push it to the enemy list
-
-					break;
-				}
-				// next tile to the right (each tile is 128 pixels)
-				objectPosition.x += 128;
-			}
-			// Return to the left most tile and one row down
-			objectPosition = Vector2f(0, objectPosition.y + 128);
-		}
-	}
-	else
-	{
-		// If it can't find the objects.txt file, print an error and close the program
-		std::cout << "Cannot find objects.txt file. Please create a file with objects (player, enemies, collectibles, etc)"; //debug can't find file
-		return;
-	}
-
-	// Close the object
-	objectFile.close();
-
-	//fill pointers with fish
-	for (int i = 0; i < 5; i++)
-	{
-		Fish* fishLand = new Fish();
-		fishLand->Spawn("land");
-		lpFish.push_back(fishLand);
-	}
-
-	// Fill sea fish list with some fish initially
-	for (int i = 0; i < 10; i++)
-	{
-		Fish* fishSea = new Fish(); // create new fish object
-		fishSea->Spawn("sea"); // spawn it
-		fishSea->setActive(false); // disable it 
-		lpSeaFish.push_back(fishSea); // push it into list
-	}
-
-	setupUI();
-
+#ifdef __EMSCRIPTEN__
+    hud.reset({0,0,1920,1080});
+    camera.reset({0,0,1920,960});
+    for (int i = 0; i < 4; ++i)
+        if (!background[i].load("graphics/menu.png", 960, 540, (i%2)*960, (i/2)*540))
+            throw std::runtime_error("Missing or invalid image - graphics/menu.png");
+#else
+    if (!font.loadFromFile("fonts/KOMIKAP_.ttf"))
+        throw std::runtime_error("Missing or invalid font - fonts/KOMIKAP_.ttf");
+    // The Windows software OpenGL driver can cap textures at 1024 pixels.
+    // Upload the original painting in four pieces without resampling it.
+    sf::Image painting;
+    if (!painting.loadFromFile("graphics/menu.png") || painting.getSize() != sf::Vector2u(1920,1080))
+        throw std::runtime_error("Missing or invalid image - graphics/menu.png");
+    for (int i = 0; i < 4; ++i)
+        if (!background[i].loadFromImage(painting, {(i%2)*960, (i/2)*540, 960, 540}))
+            throw std::runtime_error("Cannot display graphics/menu.png on this OpenGL driver");
+#endif
+    load(hit, "attack", 384, 64);
+    loadTile(tiles[0], "snow");
+    loadTile(tiles[1], "ice");
+    loadTile(tiles[2], "water");
+    load(food[0], "fishland", 20, 20);
+    load(food[1], "fishsea", 20, 20);
+    int i = 0;
+    for (std::string name : {"up", "down", "left", "right"}) {
+        load(hero[i], "player/" + name, 384, 64);
+        load(rivals[i], "enemy/" + name, 384, 64);
+        ++i;
+    }
 }
 
+#ifndef __EMSCRIPTEN__
+void Engine::resize(sf::Vector2u size)
+{
+    if (!size.x || !size.y) return;
+    if (!fullscreen) windowSize = size;
+    float scale = std::min(size.x / 1920.f, size.y / 1080.f);
+    float w = 1920 * scale / size.x, h = 1080 * scale / size.y;
+    hud.reset({0,0,1920,1080});
+    hud.setViewport({(1-w)/2, (1-h)/2, w, h});
+    camera.reset({0,0,1920,960});
+    camera.setViewport({(1-w)/2, (1-h)/2 + h/9, w, h*8/9});
+}
+
+void Engine::open()
+{
+    auto desktop = sf::VideoMode::getDesktopMode();
+    if (!windowSize.x) {
+        auto width = std::min({1280u, desktop.width * 9/10, desktop.height * 14/10});
+        windowSize = {width, width * 9/16};
+    }
+    window.create(fullscreen ? desktop : sf::VideoMode(windowSize.x, windowSize.y),
+                  "Can You Survive?", fullscreen ? sf::Style::Fullscreen : sf::Style::Default);
+    if (!window.isOpen()) throw std::runtime_error("Could not create an OpenGL window");
+    focused = window.hasFocus();
+    frameLimit = 60;
+    window.setFramerateLimit(frameLimit);
+    window.setKeyRepeatEnabled(false);
+    clearInput();
+    resize(window.getSize());
+}
+
+#endif
+
+void Engine::reset()
+{
+    if (session) sound.stopAll();
+    session.emplace(world, std::random_device{}(), mode);
+    winterStart.emplace(*session);
+    snuggle = 0;
+    elapsed = epilogueTime = 0;
+    footfall = 0;
+    guide.reset();
+    page = Page::Game;
+    clearInput();
+}
+
+void Engine::requestSleep()
+{
+    if (session->canRest()) resting = true;
+    else sleepForWinter();
+}
+
+// Capture the whole start state, including the RNG, before the next input.
+void Engine::sleepForWinter()
+{
+    session->hibernate();
+    if (session->phase == Phase::Playing) return;
+    guide.reset();
+    if (session->phase == Phase::Waking) {
+        winterStart.emplace(*session);
+        winterStart->phase = Phase::Playing;
+        winterStart->cue = Cue::None;
+    }
+    snuggle = 0;
+    clearInput();
+}
+
+bool Engine::inEpilogue() const
+{
+    return session && session->phase == Phase::Survived && epilogueTime < EpilogueDuration;
+}
+
+bool Engine::animating() const
+{
+    return focused && session && (session->phase == Phase::Playing || inEpilogue());
+}
+
+void Engine::tick()
+{
+    if (page != Page::Game || !focused || session->phase != Phase::Playing) return;
+    int dir = queued;
+    if (dir < 0 && !resting && !pendingSleep) {
+        // The newest held direction wins while fingers overlap during a turn.
+        using K = gfx::Keyboard;
+        const unsigned order[] = {std::max(held[K::W],held[K::Up]), std::max(held[K::S],held[K::Down]),
+                                  std::max(held[K::A],held[K::Left]), std::max(held[K::D],held[K::Right])};
+        for (int d = 0; d < 4; ++d)
+            if (order[d] && (dir < 0 || order[d] > order[dir])) dir = d;
+    }
+    if (!session->player.remaining) queued = -1;
+    if (dir >= 0 && !session->player.remaining) resting = pendingSleep = false;
+    snuggle = std::clamp(snuggle + (resting ? .055f : -.075f), 0.f, 1.f);
+    // Resolve each accelerated tick so danger can interrupt a single hold.
+    for (int step = 0; step < 6; ++step) {
+        const auto before = session->terrain();
+        session->tick(dir);
+        guide.update(*session);
+        if (session->terrain() == Terrain::Water && before != Terrain::Water)
+            sound.play(Sample::Splash);
+        if (session->player.remaining == Run::StepTicks / 2 && session->terrain() == Terrain::Snow)
+            sound.play(Sample::Snow, ++footfall % 2 ? .89f : 1.04f);
+        if (resting && session->phase == Phase::Playing && session->dark() && session->targetIndex() < 0) {
+            sleepForWinter();
+            return;
+        }
+        if (!resting || !session->canRest()) {
+            resting = false;
+            break;
+        }
+    }
+    if (pendingSleep && !session->player.remaining) {
+        pendingSleep = false;
+        requestSleep();
+    }
+}
+
+void Engine::syncAudio()
+{
+    const bool paused = session && session->phase == Phase::Paused;
+    sound.enable(focused && !muted && !paused);
+    float gain = 0;
+    if (page == Page::Intro) gain = 1;
+    if (session && session->phase != Phase::Lost) {
+        gain = session->year == Years ? .35f : session->year >= 5 ? .68f : 1.f;
+        if (session->phase == Phase::Survived)
+            gain *= std::max(0.f,1.f - float(epilogueTime)/2);
+    }
+    sound.score(gain);
+}
+
+void Engine::playCue(Cue cue)
+{
+    switch (cue) {
+    case Cue::Catch: sound.play(Sample::Bite,1.12f); break;
+    case Cue::Eat: sound.play(Sample::Bite,.92f); break;
+    case Cue::Store: sound.play(Sample::Store); break;
+    case Cue::Cub: if (!session->cubLeads()) sound.play(Sample::Cub); break;
+    case Cue::Hit: sound.play(Sample::Hit); break;
+    case Cue::Blocked: sound.play(Sample::Blocked); break;
+    case Cue::Twilight: sound.play(Sample::Warning); break;
+    case Cue::Dusk: sound.play(Sample::Wind); break;
+    case Cue::Winter:
+        if (session->lastShelter != session->player.cell()) sound.play(Sample::Crack,.84f);
+        sound.play(Sample::Wind);
+        break;
+    default: break;
+    }
+}
+
+void Engine::advance(double delta)
+{
+    if (inEpilogue()) {
+        if (focused) epilogueTime += std::clamp(delta, 0.0, .2);
+        syncAudio();
+        return;
+    }
+    // Discard long stalls instead of charging the player for a suspended PC.
+    elapsed = focused && session && session->phase == Phase::Playing
+        ? elapsed + std::clamp(delta, 0.0, .2) : 0;
+    while (elapsed >= 1.0 / Hz) {
+        tick();
+        elapsed -= 1.0 / Hz;
+    }
+    syncAudio();
+    if (session && session->cue != Cue::None) {
+        playCue(session->cue);
+        session->cue = Cue::None;
+    }
+}
+
+#ifndef __EMSCRIPTEN__
 void Engine::run()
 {
-	Clock clock;
-
-	//Start of while loop, runs game while window is open
-	while (m_Window.isOpen())
-	{
-		Time dt = clock.restart();
-		float dtAsSeconds = dt.asSeconds();
-
-		//Check if pause variable has been made false, if so, increase gameTimeTotal
-		if (pause == false)
-		{
-			m_Time += dt;
-
-			m_TimeAsSeconds = m_Time.asSeconds();
-		}
-		if (pause == false && m_State == GameState::PLAYING)
-		{
-			m_SeasonTimer = m_SeasonTimer + dtAsSeconds;
-		}
-
-		//Constantly increment pauseTimeTotal to pause and unpause game
-		m_PauseTime += dt.asSeconds();
-
-		input(); // Input implementation
-
-		if (m_State == GameState::PLAYING)
-		{
-			//Season timer will change blackout sprite to be less opaque, darkening the screen
-			if (m_SeasonTimer > 30)
-			{
-				blackoutS.setColor(blackoutCDarken);
-			}
-			//blackout sprite will be set to opaque, lightening the screen
-			else
-			{
-				blackoutS.setColor(blackoutCLighten);
-			}
-			//Will set the stamina timer
-			pPlayer->addStaminaTimer(dtAsSeconds);
-
-			//Set stamina and health bar size based on stamina and health
-			staminaBar.setSize(Vector2f(2 * pPlayer->getStamina(), staminaBarHeight));
-			healthBar.setSize(Vector2f(2 * pPlayer->getHealth(), healthBarHeight));
-
-			//Check if enough time has passed to decrease stamina or health
-			if (pPlayer->getStaminaTimer() >= 1 && pause == false)
-			{
-				float decreaseAmount;
-
-				// if player is on water it decreases stamina 8 times faster
-				if (pPlayer->getTerrain() == Tile::terrainType::WATER)
-				{
-					decreaseAmount = staminaDecrease * 8;
-				}
-				else
-				{
-					decreaseAmount = staminaDecrease;
-				}
-
-				//Stamina percent used to determine if player regens health
-				float staminaPercent = 0;
-				staminaPercent = (pPlayer->getStamina() / pPlayer->getStaminaMax()) * 100;
-
-				if (staminaPercent > 80)
-				{
-					pPlayer->addHealth(10);
-				}
-
-				// if player stamina is not 0 it decreases stamina, else it decreases health
-				pPlayer->getStamina() > 0 ? pPlayer->StaminaDecrease(decreaseAmount) : pPlayer->ReduceHealth(decreaseAmount);
-				pPlayer->setStaminaTimer();
-			}
-
-			// fish collision
-			//Scanning through fish list to determine which fish was found
-			for (iterF = lpFish.begin(); iterF != lpFish.end(); iterF++)
-			{
-				if (pPlayer->getPosition().intersects((*iterF)->getPosition()))
-				{
-					pPlayer->Pickup("land");
-					(*iterF)->setPosition(-1000, -1000);
-				}
-			}
-
-			for (iterSF = lpSeaFish.begin(); iterSF != lpSeaFish.end(); iterSF++)
-			{
-				if (pPlayer->getPosition().intersects((*iterSF)->getPosition()))
-				{
-					pPlayer->Pickup("sea");
-					(*iterSF)->setActive(false);
-					(*iterSF)->setPosition(-1000, -1000);
-				}
-			}
-
-			// iterate through each element
-			if (pause == false)
-			{
-				for (iter = lpPolarBears.begin(); iter != lpPolarBears.end(); iter++)
-				{
-					Tile* tile = tileMap->getMap()[(*iter)->getCenter().y / 128][(*iter)->getCenter().x / 128];
-
-					(*iter)->ChangeTerrain(tile->getTerrainType());
-				}
-			}
-			/****************************  CAMERA  *******************************/
-
-			// calculate where camera will be centered
-			Vector2f cameraCenter = m_MainView.getCenter();
-
-			// if player x position is less the center of screen width
-			if (pPlayer->getCenter().x < (VideoMode::getDesktopMode().width / 2 - 64))
-			{
-				// camera center will stay there instead (as in, it will not outside the bounds of the map)
-				cameraCenter.x = (VideoMode::getDesktopMode().width / 2) - 64;
-			}
-			// if player x position is more than the map bound width minus center of screen width 
-			else if (pPlayer->getCenter().x > (mapBounds.x - VideoMode::getDesktopMode().width / 2) - 64)
-			{
-				// camera center will stay there instead (as in, it will not outside the bounds of the map)
-				cameraCenter.x = (mapBounds.x - VideoMode::getDesktopMode().width / 2) - 64;
-			}
-			else
-			{
-				cameraCenter.x = pPlayer->getCenter().x;
-			}
-			// if player x position is less the center of screen height
-			if (pPlayer->getCenter().y < (VideoMode::getDesktopMode().height / 2) - 64)
-			{
-				// camera center will stay there instead (as in, it will not outside the bounds of the map)
-				cameraCenter.y = (VideoMode::getDesktopMode().height / 2) - 64;
-			}
-			// if player x position is more than the map bound width minus center of screen height 
-			else if (pPlayer->getCenter().y > (mapBounds.y - VideoMode::getDesktopMode().height / 2) - 64)
-			{
-				// camera center will stay there instead (as in, it will not outside the bounds of the map)
-				cameraCenter.y = (mapBounds.y - VideoMode::getDesktopMode().height / 2) - 64;
-			}
-			else
-			{
-				// else just center on player instead
-				cameraCenter.y = pPlayer->getCenter().y;
-			}
-
-			// Set main view center to be same as the above calculation
-			m_MainView.setCenter(cameraCenter);
-
-			// Clear the screen and set the current view to Main View
-			m_Window.clear(Color(135, 206, 235)); // clear the m_Window
-			m_Window.setView(m_MainView);
-
-			// get the minimum camera view by dividing the width and height of the screen 
-			int minCameraViewX = cameraCenter.x - VideoMode::getDesktopMode().width / 2;
-			int minCameraViewY = cameraCenter.y - VideoMode::getDesktopMode().height / 2;
-
-			int maxCameraViewX = (cameraCenter.x + VideoMode::getDesktopMode().width / 2) + 256;
-			int maxCameraViewY = (cameraCenter.y + VideoMode::getDesktopMode().height / 2) + 256;
-
-			// Limit the maximum and minimum values to not be greater 
-			// or lesser than the actual boundaries of the map
-			if (minCameraViewX < 0) minCameraViewX = 0;
-			if (minCameraViewY < 0) minCameraViewY = 0;
-
-			if (maxCameraViewX > mapBounds.x) maxCameraViewX = mapBounds.x;
-			if (maxCameraViewY > mapBounds.y) maxCameraViewY = mapBounds.y;
-
-
-			for (iterE = lpEnemy.begin(); iterE != lpEnemy.end(); ++iterE)
-			{
-
-				if ((*iterE)->getCenter().y > minCameraViewY && (*iterE)->getCenter().y < maxCameraViewY
-					&& (*iterE)->getCenter().x > minCameraViewX && (*iterE)->getCenter().x < maxCameraViewX)
-				{
-
-					(*iterE)->MoveTowards(dtAsSeconds, m_TimeAsSeconds, pPlayer->getCenter());
-				}
-			}
-
-			//Move characters
-			if (pause == false)
-			{
-				for (iter = lpPolarBears.begin(); iter != lpPolarBears.end(); ++iter)
-				{
-					(*iter)->Movement(dtAsSeconds, m_TimeAsSeconds, mapBounds);
-				}
-			}
-
-			std::vector<std::vector<Tile*>> map = (tileMap->getMap());
-
-			if (pause == false)
-			{
-				for (int i = 0; i < mapBounds.y / 128; i++)
-				{
-					// for each tile on that row
-					for (int j = 0; j < mapBounds.x / 128; j++)
-					{
-					// if tile is water
-						if (map[i][j]->getTerrainType() == Tile::terrainType::WATER)
-						{
-							// every 2 seconds
-							if (m_FishTimer + 4 < m_TimeAsSeconds)
-							{
-								// chance to spawn on this tile
-								if ((rand() % 20) >= 18)
-								{
-									for (iterSF = lpSeaFish.begin(); iterSF != lpSeaFish.end(); iterSF++)
-									{
-										if (!((*iterSF)->getActive()))
-										{
-											(*iterSF)->setPosition(j * 128, i * 128);
-											(*iterSF)->setActive(true);
-
-											break;
-										}
-									}
-									m_FishTimer = m_TimeAsSeconds;
-								}
-							}
-						}
-
-						// if the terrain type is ice
-						if (map[i][j]->getTerrainType() == Tile::terrainType::ICE)
-						{
-							// random chance to turn to water
-							if (((rand() % 100) + 1.f) >= 99.9)
-							{
-								// every 0.4 seconds
-								if (m_TileChangeTimer + 0.4 < m_TimeAsSeconds)
-								{
-									// change a ice tile to water
-									tileMap->ChangeTileTerrain(i, j, Tile::terrainType::WATER);
-									m_TileChangeTimer = m_TimeAsSeconds;
-								}
-							}
-						}
-					}
-				}
-			}
-
-			// for each row of tiles
-			for (int i = (minCameraViewY / 128); i < maxCameraViewY / 128; i++)
-			{
-				// for each tile on that row
-				for (int j = minCameraViewX / 128; j < maxCameraViewX / 128; j++)
-				{
-					// draw that tile
-					m_Window.draw(map[i][j]->getSprite());
-				}
-			}
-
-			iterE = lpEnemy.begin();
-			//While loop, will check if enemy has died and will respawn them, will also drop fish on land
-			while (iterE != lpEnemy.end())
-			{
-				if (!(*iterE)->isAlive())
-				{
-
-					for (iterF = lpFish.begin(); iterF != lpFish.end(); iterF++)
-					{
-						//Checks to see if the fish has already been placed, if not, place the fish and break the loop
-						if (((*iterF)->getCenter().x < -0) && (*iterF)->getType() == "land")
-						{
-
-							(*iterF)->setPosition((*iterE)->getCenter().x, (*iterE)->getCenter().y);
-							break;
-						}
-
-					}
-
-					//calculate new spawn location for enemy
-					randnum = rand() % 4 + 1;
-					int x = randnum;
-					randnum = rand() % 4 + 1;
-					int y = randnum;
-					(*iterE)->Spawn(100, 100, year, 3, x * 128, y * 128);
-				}
-				else
-				{
-					++iterE;
-				}
-				//Check if the player has died
-				if (!pPlayer->isAlive())
-				{
-					m_State = GameState::END;
-				}
-			}
-		}
-
-		draw();
-		m_Window.display();
-	}
+    open();
+    sf::Clock clock;
+    while (window.isOpen()) {
+        bool active = animating();
+        sf::Event event{};
+        while (window.pollEvent(event)) {
+            input(event);
+            if (!window.isOpen()) return;
+        }
+        const float delta = clock.restart().asSeconds();
+        advance(active ? delta : 0);
+        // Keep static menus, paused games and background windows inexpensive.
+        unsigned limit = !focused ? 10 : animating() ? 60 : 24;
+        if (limit != frameLimit) {
+            window.setFramerateLimit(limit);
+            frameLimit = limit;
+        }
+        draw(window);
+        window.display();
+    }
 }
+#endif

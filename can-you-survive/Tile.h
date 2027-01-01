@@ -1,39 +1,16 @@
 #pragma once
-#ifndef TILE_H
-#define TILE_H
-#include <iostream>
-#include <SFML/Graphics.hpp>
+#include <SFML/System/Vector2.hpp>
+#include <array>
+#include <vector>
 
-using namespace sf;
+using Cell = sf::Vector2i;
+using Point = sf::Vector2f;
+constexpr int TileSize = 128;
+enum class Terrain { Snow, Ice, Water };
+constexpr int Years = 10;
+constexpr int Goal = 7;
 
-class Tile 
-{
-public:
-	// create an enum for the terrain type of this tile
-	enum class terrainType {SNOW, ICE, WATER};
-	
-	//Constructor with default values
-	Tile(Vector2f position = Vector2f(0, 0), terrainType initialTerrain = terrainType::SNOW);
-
-	terrainType getTerrainType(); // get current terrain type
-
-	//Function to change the type of the tile.
-	void ChangeType(Tile::terrainType terrain);
-
-	FloatRect getPosition();
-	Vector2f getCenter();
-	Sprite getSprite();
-	
-protected:
-	const std::string SNOWPATH = "graphics/snow.png";
-	const std::string ICEPATH = "graphics/ice.png";
-	const std::string WATERPATH = "graphics/water.png";
-
-	terrainType m_terrainType;
-	Texture m_Texture; // store the texture of this object to be used by the sprite
-	Sprite m_Sprite; // store the sprite of this object
-
-	Vector2f m_Position;
-	Vector2f m_Resolution;	
-};
-#endif
+Point center(Cell cell);
+Cell nearestCell(Point point);
+int distance(Cell a, Cell b); // King moves, including diagonals.
+inline const std::array<Cell, 4> Directions{{{0,-1}, {0,1}, {-1,0}, {1,0}}};
