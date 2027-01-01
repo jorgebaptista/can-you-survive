@@ -18,6 +18,7 @@ EM_JS(void, playClip, (int id, const short* samples, int length, double pitch), 
     Module.playClip(id, HEAP16.subarray(samples >> 1, (samples >> 1) + length), pitch);
 });
 EM_JS(void, enableSound, (int active), { Module.enableSound(!!active); });
+EM_JS(void, stopClips, (), { Module.stopClips(); });
 EM_JS(void, scoreGain, (double gain), { Module.scoreGain(gain); });
 #endif
 
@@ -96,6 +97,20 @@ struct Sound::Output {
 
 Sound::Sound() : output(std::make_unique<Output>()) {}
 Sound::~Sound() = default;
+
+void Sound::stopAll()
+{
+    volume = 0;
+#ifdef _WIN32
+    for (auto voice : output->voices) {
+        if (!voice) continue;
+        voice->Stop();
+        voice->FlushSourceBuffers();
+    }
+#elif defined(__EMSCRIPTEN__)
+    stopClips();
+#endif
+}
 
 void Sound::enable(bool audible)
 {

@@ -34,6 +34,10 @@ window.startGame = function startGame(game, canvas, fail) {
     enabled = active;
     if (audio) (active ? audio.resume() : audio.suspend()).catch(() => {});
   };
+  game.stopClips = () => {
+    for (const voice of voices.values()) voice.stop();
+    voices.clear();
+  };
   game.scoreGain = level => {
     musicLevel = level;
     if (music) music.gain.setTargetAtTime(level, audio.currentTime, .04);

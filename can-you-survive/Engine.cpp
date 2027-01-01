@@ -110,6 +110,7 @@ void Engine::open()
 
 void Engine::reset()
 {
+    if (session) sound.stopAll();
     session.emplace(world, std::random_device{}(), mode);
     winterStart.emplace(*session);
     snuggle = 0;

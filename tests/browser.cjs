@@ -30,11 +30,21 @@ async function check(browser) {
     // continuing across footsteps and bites and the pause on focus loss.
     window.sounds = [];
     const source = AudioBufferSourceNode.prototype;
-    const start = source.start;
+    const { start, stop } = source;
     source.start = function (...args) {
       window.sounds.push({ seconds: this.buffer.duration, loop: this.loop });
+      if (Math.abs(this.buffer.duration - 6.635) < .001) {
+        window.wind = this;
+        this.addEventListener("ended", () => {
+          if (window.wind === this) window.wind = null;
+        });
+      }
       window.context = this.context;
       return start.apply(this,args);
+    };
+    source.stop = function (...args) {
+      if (this === window.wind) window.wind = null;
+      return stop.apply(this,args);
     };
     const ctx = CanvasRenderingContext2D.prototype;
     const { fillText, clearRect, drawImage } = ctx;
@@ -156,9 +166,11 @@ async function check(browser) {
   storyOnly(loss);
   assert.equal(await press("r"), loss);
   assert.match(await press("Enter"), /Chapter 1 \/ 3/);
+  assert.ok(await game.evaluate(() => !window.wind), "Previous chapter's wind carried over into retry");
   assert.match(await step(1100), /Retry chapter/);
   await game.locator("#game").click({ position: { x: 530, y: 496 } });
   assert.match(await step(), /Chapter 1 \/ 3/);
+  assert.ok(await game.evaluate(() => !window.wind), "Previous chapter's wind carried over into a new run");
   const walk = async (key, tiles) => {
     await page.keyboard.down(key);
     const text = await step(tiles * 3);
@@ -195,7 +207,10 @@ async function check(browser) {
     assert.ok(sounds.some(s => Math.abs(s.seconds - length) < .001), "Missing effect " + length);
   assert.match(await press("Space"), /Choose one fish/);
   await press("Space");
+  await soundState("suspended");
+  assert.ok(await game.evaluate(() => !!window.wind), "Pause should preserve the winter wind");
   await press("Escape");
+  assert.ok(await game.evaluate(() => !window.wind), "Winter wind resumed in the menu");
   const survival = await press("2");
   assert.match(survival, /Ten winters/);
   assert.match(survival, /E\nEat for stamina/);

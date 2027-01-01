@@ -55,6 +55,7 @@ void Engine::key(K::Key code)
         return;
     }
     if (run.phase != Phase::Playing && code == K::Escape) {
+        sound.stopAll();
         session.reset();
         winterStart.reset();
         page = Page::Menu;
@@ -64,6 +65,7 @@ void Engine::key(K::Key code)
     }
     if (run.phase == Phase::Lost || run.phase == Phase::Survived) {
         if (run.phase == Phase::Lost && code == K::Enter && winterStart) {
+            sound.stopAll();
             session.emplace(*winterStart);
             guide.reset();
             snuggle = 0;
