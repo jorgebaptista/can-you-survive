@@ -16,6 +16,11 @@ void Engine::epilogue(gfx::RenderTarget& t)
     const float time = float(epilogueTime);
     const Point shelter(session->player.cell()), den(world.spawns.player);
     const Point travel = den-shelter;
+    const bool story = session->story();
+    const int outward = std::abs(travel.x) > std::abs(travel.y) ? (travel.x < 0 ? 2 : 3)
+                                                              : (travel.y < 0 ? 0 : 1);
+    const Point forward(Directions[outward]);
+    const Point side = forward.x ? Point(0,1) : Point(1,0);
     const float pan = ease(time,1.35f,4.35f);
     const Point focus = shelter + travel*pan;
     // Pull back further on long crossings, then settle on the flooded den.
@@ -37,7 +42,10 @@ void Engine::epilogue(gfx::RenderTarget& t)
             const Point opposite = project(Point(cell)+Point(.5f,.5f));
             const float right = std::round(opposite.x), bottom = std::round(opposite.y);
             if (right <= 0 || left >= 1920 || bottom <= 144 || top >= 936) continue;
-            const Terrain terrain = Tilemap::contains(cell) ? session->map.at(cell) : Terrain::Water;
+            // In Story the sea has reached the shelter on the side facing home.
+            const Point offset = Point(cell)-shelter;
+            const bool flooded = story && offset.x*forward.x+offset.y*forward.y > 0;
+            const Terrain terrain = !flooded && Tilemap::contains(cell) ? session->map.at(cell) : Terrain::Water;
             tile.setTexture(tiles[int(terrain)],true);
             tile.setPosition(left,top);
             tile.setScale((right-left)/256,(bottom-top)/256);
@@ -46,18 +54,27 @@ void Engine::epilogue(gfx::RenderTarget& t)
     }
 
     const Point patch = project(shelter);
-    auto bear = [&](float x, float y, float scale) {
-        const Point p = patch + Point(x,y)*pitch;
+    auto bear = [&](Point offset, float scale, int direction, int frame) {
+        const Point p = patch + offset*pitch;
         const float size = scale*pitch;
         box(t,p.x-size*.24f,p.y+size*.22f,size*.48f,size*.09f,gfx::Color(13,50,82,65));
-        gfx::Sprite sprite(hero[1],{0,0,64,64});
+        gfx::Sprite sprite(hero[direction],{64*frame,0,64,64});
         sprite.setOrigin(32,32);
         sprite.setPosition(p);
         sprite.setScale(size/64,size/64);
         t.draw(sprite);
     };
-    bear(-.15f,-.04f,.68f);
-    bear(.18f,.06f,.47f);
+    if (story) {
+        // The familiar dash and glance back. This time there is no next step.
+        const float dash = ease(time,.08f,.68f);
+        const bool glance = time >= .68f && time < 1.08f;
+        const int frame = dash > 0 && dash < 1 ? int(time*16)%6 : 0;
+        bear(side*(-.15f)-forward*.08f,.68f,outward,0);
+        bear(side*.16f+forward*(.37f*dash-.08f),.47f,glance ? (outward^1) : outward,frame);
+    } else {
+        bear({-.15f,-.04f},.68f,1,0);
+        bear({.18f,.06f},.47f,1,0);
+    }
 
     box(t,0,0,1920,1080,gfx::Color(4,17,34,gfx::Uint8(135*pan)));
     // The seams of the old fishing holes disappear into open water.

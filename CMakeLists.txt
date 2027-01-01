@@ -29,6 +29,7 @@ add_library(game STATIC
 target_include_directories(game PUBLIC ${src})
 target_include_directories(game SYSTEM PUBLIC "${sfml_SOURCE_DIR}/include")
 file(GLOB maps CONFIGURE_DEPENDS "${src}/map*.txt" "${src}/objects.txt")
+file(GLOB sounds CONFIGURE_DEPENDS "${src}/audio/*.wav")
 if(BUILD_TESTING)
     add_executable(checks tests/checks.cpp)
     target_link_libraries(checks PRIVATE game)
@@ -43,7 +44,7 @@ if(EMSCRIPTEN)
 endif()
 target_link_libraries(presentation PUBLIC sfml-graphics)
 if(WIN32)
-    target_link_libraries(presentation PRIVATE winmm)
+    target_link_libraries(presentation PRIVATE xaudio2 ole32)
 endif()
 add_executable(can-you-survive WIN32 ${src}/main.cpp)
 target_link_libraries(can-you-survive PRIVATE presentation)
@@ -54,11 +55,12 @@ set_target_properties(can-you-survive PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMA
 add_custom_target(assets ALL
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:can-you-survive>"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${maps} "$<TARGET_FILE_DIR:can-you-survive>"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/${src}/audio" "$<TARGET_FILE_DIR:can-you-survive>/audio"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/${src}/graphics" "$<TARGET_FILE_DIR:can-you-survive>/graphics"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/${src}/fonts" "$<TARGET_FILE_DIR:can-you-survive>/fonts")
 add_dependencies(can-you-survive assets)
 install(TARGETS can-you-survive RUNTIME DESTINATION . COMPONENT playable)
-install(DIRECTORY ${src}/graphics ${src}/fonts DESTINATION . COMPONENT playable)
+install(DIRECTORY ${src}/graphics ${src}/fonts ${src}/audio DESTINATION . COMPONENT playable)
 install(FILES ${maps} LICENSE CREDITS.md docs/FTL.txt DESTINATION . COMPONENT playable)
 install(FILES "${sfml_SOURCE_DIR}/license.md" DESTINATION . RENAME SFML-license.md COMPONENT playable)
 

@@ -6,7 +6,7 @@ Guide a polar bear and its cub across a changing Arctic. **Story** visits three 
 
 ![Two bears at their den beneath the northern lights](docs/menu.png)
 
-[Watch six seconds of gameplay](docs/gameplay.mp4)
+[Watch the first chapter with sound](docs/gameplay.mp4)
 
 ![Winter three offers a short swim or a longer walk to the same shoal](docs/journey.png)
 
@@ -16,24 +16,28 @@ Open the standalone **Can-You-Survive.html** file directly, or click inside the 
 
 ## Playing on Windows
 
-Extract the entire Windows x64 ZIP and open **can-you-survive.exe**. Keep the maps, graphics and fonts beside it. The old v0.3.0-alpha download needs Visual Studio debug libraries. Use the build instructions below for this version.
+Extract the entire Windows x64 ZIP and open **can-you-survive.exe**. Keep the maps, audio, graphics and fonts beside it. The game uses XAudio2 on Windows 10 and 11. The old v0.3.0-alpha download needs Visual Studio debug libraries.
 
 ## How to play
 
 1. **Follow the gold corners.** Move onto a fish. Your cub eats the first meal each winter. Look for **Cub fed!**
-2. **Get your meal.** Your next fish goes into storage. **You · Ready** means you already have enough food for winter. Press **E** to recover up to 25 stamina now, or keep it. At 25 stamina or less you eat automatically. **You · Fed** means your meal still counts even with zero fish left.
+2. **Get your meal.** In Story, you eat the second fish automatically. Extra fish restore stamina. Once both bears show **Fed**, head back to shelter.
 3. **Hold Q at shelter.** In the first chapter of Story, bring the cub back to the gold house. In later chapters and all of Survival, any white snow works. Blue ice can melt. Hold through nightfall to sleep, or release to stop. If it's already night, press Q once.
 
-The sky dims five seconds before nightfall. Daylight lasts 30 seconds. Holding Q passes time six times faster. Stamina still drains and rivals still move. Nearby rivals interrupt rest. Step away or use **R** to strike. In spring you recover health and stamina and gain experience for stored fish. If your shelter melts, you move together to snow.
+In **Survival**, you store the second fish. **Ready** means it counts towards winter. Press **E** to recover up to 25 stamina now, or keep it. At 25 stamina or less you eat automatically. **Fed** means your meal still counts even with zero fish left. Stores turn into experience when you sleep.
 
-On the minimap, orange marks food and yellow marks your bear. When asked to choose a fish, a short swim and a longer walk lead to the same shoal. Catching either scares the other away. Your cub rides on your back after two tiles' worth of time in water. Swimming costs 10 stamina per second in Story, rising to 14 while carrying. Survival costs 16 and 24 respectively. With no stamina left, you lose health.
+The sky dims five seconds before nightfall. Daylight lasts 30 seconds. Holding Q passes time six times faster. Stamina still drains and rivals still move. Nearby rivals interrupt rest. Step away or use **R** to strike. In spring you recover health and stamina. If your shelter melts, you move together to snow.
+
+On the minimap, orange marks food and yellow marks your bear. When asked to choose a fish, a short swim and a longer walk lead to the same shoal. Catching either scares the other away. Your cub rides on your back after two tiles' worth of time in water. Swimming costs 10 stamina per second in Story, rising to 12 while carrying. Survival costs 16 and 24 respectively. With no stamina left, you lose health. In the last Story chapter, your cub can swim ahead after you both eat. Follow the cub to snow.
+
+Choosing a mode starts *Two Sets of Tracks*. The music grows quieter each chapter. M toggles music and effects together. Pausing or switching away suspends audio.
 
 | Key | Action |
 | --- | --- |
 | Arrows or WASD | Choose a menu item or move one tile. Hold to walk. |
 | Enter | Select, begin, retry the lost winter, skip the final scene or play again |
 | 1 on the loss screen | Start over from the first winter |
-| E | Eat a stored fish |
+| E | Eat a stored fish in Survival |
 | R | Strike the marked rival at a cost of two stamina. Leave its shaded tiles before the warning fills. |
 | Q | Hold at shelter to rest through dusk and hibernate. Release to stop. |
 | Space | Pause or continue |

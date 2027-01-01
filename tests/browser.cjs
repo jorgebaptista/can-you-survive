@@ -24,6 +24,16 @@ async function check(browser) {
 
   // Control the browser clock and read rendered text without exporting game internals.
   await page.addInitScript(() => {
+    // Observe real buffer sources in the embedded player, including the score
+    // continuing across footsteps and bites and the pause on focus loss.
+    window.sounds = [];
+    const source = AudioBufferSourceNode.prototype;
+    const start = source.start;
+    source.start = function (...args) {
+      window.sounds.push({ seconds: this.buffer.duration, loop: this.loop });
+      window.context = this.context;
+      return start.apply(this,args);
+    };
     const ctx = CanvasRenderingContext2D.prototype;
     const { fillText, clearRect, drawImage } = ctx;
     // Inspect the actual tile destination after the camera translation.
@@ -75,6 +85,7 @@ async function check(browser) {
     assert.ok(help.split("\n").includes(key), "Missing keycap " + key);
   }
   assert.match(help, /Your cub eats first/);
+  assert.match(help, /E\nSurvival only +\/ +Eat a stored fish/);
   assert.match(help, /Hold/);
   assert.match(help, /automatically at 25/);
   assert.equal(help.split("\n").filter(label => label === "Q").length, 1);
@@ -85,11 +96,23 @@ async function check(browser) {
   assert.match(await press("m"), /Sound off/);
   assert.match(await press("m"), /Sound on/);
   await game.locator("#game").click({ position: { x: 700, y: 159 } });
-  assert.match(await step(), /Your first winter/);
+  const storyOnly = text => assert.doesNotMatch(text, /\b(E|Stored|XP|Level|Ready)\b|Rivals defeated|Fish caught/i);
+  const intro = await step();
+  assert.match(intro, /Your first winter/);
+  assert.match(intro, /Extra fish restore stamina/);
+  storyOnly(intro);
   await game.locator("#game").click({ position: { x: 420, y: 420 } });
   const start = await step();
   assert.match(start, /Chapter 1 \/ 3/);
   assert.match(start, /Feed your cub/);
+  storyOnly(start);
+  const soundState = expected => game.waitForFunction(
+    state => window.context?.state === state, expected, { polling: 50, timeout: 5000 });
+  await soundState("running");
+  await press("m");
+  await soundState("suspended");
+  await press("m");
+  await soundState("running");
   const beside = await game.evaluate(() => window.cubX);
   assert.ok(Number.isFinite(beside), "Missing cub beside adult");
   for (const key of ["d", "s", "w", "a"]) {
@@ -112,13 +135,17 @@ async function check(browser) {
   await page.keyboard.up("s");
   const paused = await step();
   assert.match(paused, /Paused/);
+  await soundState("suspended");
+  storyOnly(paused);
   assert.equal(await step(20), paused);
   await game.locator("#game").focus();
   assert.doesNotMatch(await press("Space"), /Paused/);
+  await soundState("running");
   const loss = await step(1100);
   assert.match(loss, /first winter together ended early/);
   assert.match(loss, /Retry chapter/);
   assert.match(loss, /Start over/);
+  storyOnly(loss);
   assert.equal(await press("r"), loss);
   assert.match(await press("Enter"), /Chapter 1 \/ 3/);
   assert.match(await step(1100), /Retry chapter/);
@@ -130,20 +157,22 @@ async function check(browser) {
     await page.keyboard.up(key);
     return text;
   };
-  assert.match(await press("e"), /Catch a fish for your cub first/);
+  const hungry = await press("e");
+  assert.match(hungry, /Cub\nHungry\nYou\nHungry/);
+  assert.doesNotMatch(hungry, /Catch a fish for your cub first/);
+  storyOnly(hungry);
   const cub = await walk("d", 3);
-  assert.match(cub, /Cub\nFed\nYou\nHungry\nStored +0/);
-  assert.match(cub, /Your cub ate the first meal/);
-  assert.match(cub, /Cub fed!/);
+  assert.match(cub, /Cub\nFed\nYou\nHungry/);
+  assert.match(cub, /^Cub fed!$/m);
+  assert.match(cub, /Left 6 tiles +\/ +Down 1/);
+  storyOnly(cub);
   await walk("a", 6);
-  const stored = await walk("s", 1);
-  assert.match(stored, /Cub\nFed\nYou\nReady\nStored +1/);
-  assert.match(stored, /Return to the gold house/);
-  assert.match(stored, /\+1 fish stored/);
-  assert.match(stored, /^\+1 fish$/m);
-  const eaten = await press("e");
-  assert.match(eaten, /Cub\nFed\nYou\nFed\nStored +0/);
-  assert.match(eaten, /You ate +\+\d+ stamina/);
+  const eaten = await walk("s", 1);
+  assert.match(eaten, /Cub\nFed\nYou\nFed/);
+  assert.match(eaten, /Return to the gold house/);
+  assert.match(eaten, /^You ate!$/m);
+  storyOnly(eaten);
+  assert.match(await press("e"), /^You ate!$/m);
   await walk("w", 1);
   assert.match(await press("q"), /Return to the gold house/);
   assert.match(await walk("d", 3), /Hold Q to hibernate/);
@@ -151,11 +180,22 @@ async function check(browser) {
   assert.match(await step(2), /Keep holding Q/);
   assert.match(await step(55), /The Melt/);
   await page.keyboard.up("q");
+  const sounds = await game.evaluate(() => window.sounds);
+  assert.ok(sounds.some(s => s.loop && s.seconds === 36), "Score never started");
+  assert.ok(sounds.filter(s => !s.loop && Math.abs(s.seconds - .73) < .001).length >= 2, "Missing bites");
+  for (const length of [.5, 1.077, .592, 6.635])
+    assert.ok(sounds.some(s => Math.abs(s.seconds - length) < .001), "Missing effect " + length);
   assert.match(await press("Space"), /Choose one fish/);
   await press("Space");
   await press("Escape");
-  assert.match(await press("2"), /Ten winters/);
-  assert.match(await press("Enter"), /Year 1 \/ 10/);
+  const survival = await press("2");
+  assert.match(survival, /Ten winters/);
+  assert.match(survival, /E\nEat for stamina/);
+  const winter = await press("Enter");
+  assert.match(winter, /Year 1 \/ 10/);
+  assert.match(winter, /Stored +0/);
+  assert.match(await press("e"), /Catch a fish for your cub first/);
+  assert.match(await press("Space"), /Level .*XP .*[\s\S]*E +Eat/);
   assert.deepEqual(errors, []);
 
   if (process.argv[3]) {
@@ -173,7 +213,7 @@ async function check(browser) {
   await page.waitForSelector("#reload", { timeout: 8000 });
   assert.match(await page.textContent("#message"), /reload/i);
   assert.deepEqual(errors, []);
-  console.log("Browser startup, focus, controls, food, shelter, both modes, loss, retry and missing-asset recovery passed.");
+  console.log("Browser startup, audio, focus, controls, food, shelter, both modes, loss, retry and missing-asset recovery passed.");
 }
 
 (async () => {

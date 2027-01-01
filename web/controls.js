@@ -4,32 +4,61 @@ window.startGame = function startGame(game, canvas, fail) {
   let stopped = false;
   let previous;
   let audio;
-  let sound;
+  let enabled = true;
+  const clips = new Map(), voices = new Map();
+  let music;
+  let musicLevel = 0;
   game.fail = message => {
     stopped = true;
+    audio?.close().catch(() => {});
     fail(message);
   };
 
   function unlockAudio() {
     if (!window.AudioContext || audio === null) return;
     try {
-      audio ??= new AudioContext();
-      if (audio.state === "suspended") audio.resume().catch(() => { audio = null; });
+      if (!audio) {
+        audio = new AudioContext();
+        music = audio.createGain();
+        music.gain.value = musicLevel;
+        music.connect(audio.destination);
+      }
+      if (enabled && audio.state === "suspended") audio.resume().catch(() => {});
     } catch (error) {
       console.warn("Sound unavailable", error);
       audio = null;
     }
   }
 
-  game.playEffect = samples => {
-    if (audio?.state !== "running") return;
-    const buffer = audio.createBuffer(1, samples.length, 16000);
-    const channel = buffer.getChannelData(0);
-    for (let i = 0; i < samples.length; ++i) channel[i] = (samples[i] - 128) / 128;
-    sound?.stop();
-    sound = audio.createBufferSource();
-    sound.buffer = buffer;
-    sound.connect(audio.destination);
+  game.enableSound = active => {
+    enabled = active;
+    if (audio) (active ? audio.resume() : audio.suspend()).catch(() => {});
+  };
+  game.scoreGain = level => {
+    musicLevel = level;
+    if (music) music.gain.setTargetAtTime(level, audio.currentTime, .04);
+    if (!level) voices.get(0)?.stop();
+  };
+  game.playClip = (id, samples, pitch) => {
+    if (!enabled || !audio) return;
+    if (!clips.has(id)) {
+      const buffer = audio.createBuffer(1, samples.length, 24000);
+      const channel = buffer.getChannelData(0);
+      for (let i = 0; i < samples.length; ++i) channel[i] = samples[i] / 32768;
+      clips.set(id, buffer);
+    }
+    // Keep at most one voice per sound. The score is voice zero.
+    voices.get(id)?.stop();
+    const sound = audio.createBufferSource();
+    sound.buffer = clips.get(id);
+    sound.playbackRate.value = pitch;
+    sound.loop = id === 0;
+    sound.connect(sound.loop ? music : audio.destination);
+    sound.onended = () => {
+      if (voices.get(id) === sound) voices.delete(id);
+      sound.disconnect();
+    };
+    voices.set(id, sound);
     sound.start();
   };
 
@@ -59,10 +88,7 @@ window.startGame = function startGame(game, canvas, fail) {
     if (!code) return;
     event.preventDefault();
     if (event.repeat) return;
-    if (down) {
-      unlockAudio();
-      if (letter === "M") sound?.stop();
-    }
+    if (down) unlockAudio();
     game._button(code, Number(down));
   }
 
@@ -70,7 +96,6 @@ window.startGame = function startGame(game, canvas, fail) {
     previous = undefined;
     const active = event.type !== "blur" && !document.hidden &&
       document.hasFocus() && document.activeElement === canvas;
-    if (!active) sound?.stop();
     game._focusGame(Number(active));
   }
 

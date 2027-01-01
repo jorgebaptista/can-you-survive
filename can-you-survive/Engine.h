@@ -1,5 +1,7 @@
 #pragma once
 #include "Run.h"
+#include "Sound.h"
+#include "CubGuide.h"
 #ifdef __EMSCRIPTEN__
 #include "Canvas.h"
 #include "Keys.h"
@@ -72,7 +74,11 @@ private:
     void tick();
     void advance(double delta);
     double elapsed = 0;
-    void sound(Cue cue);
+    Sound sound;
+    CubGuide guide;
+    void syncAudio();
+    void playCue(Cue cue);
+    int footfall = 0;
     void draw(gfx::RenderTarget& target);
     void landscape(gfx::RenderTarget& target);
     void status(gfx::RenderTarget& target);

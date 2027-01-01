@@ -32,6 +32,8 @@ public:
     bool needsDen() const { return story() && year == 1; }
     bool shelter(Cell p) const;
     Cell destination() const;
+    // First cardinal step to the goal, or the current cell if there is no route.
+    Cell guideStep() const;
     bool choosingFish() const { return !cubFed && fish.size() == 2 && fish.front().shoal; }
     int swimCost() const;
     Phase phase = Phase::Playing;
@@ -42,7 +44,9 @@ public:
     int cubFedAt = -1;
     bool familyFed() const { return cubFed && player.fed(); }
     // A crossing of up to two tiles at walking speed is within the cub's reach.
-    bool carrying() const { return swimTicks > 2 * StepTicks; }
+    // In the final chapter the fed cub is strong enough to lead the swim back.
+    bool cubLeads() const { return story() && year == Years && familyFed(); }
+    bool carrying() const { return !cubLeads() && swimTicks > 2 * StepTicks; }
     // Compress the trail on landing so the cub comes ashore alongside the adult.
     bool landing() const;
     float carryBlend() const { return float(liftTicks) / LiftTime; }
@@ -73,6 +77,9 @@ public:
     bool atDen() const { return player.cell() == world.spawns.player; }
     bool shelterWillMelt() const;
 private:
+    struct Guide { Cell goal, first; };
+    Guide guide() const;
+    Cell survivalDestination() const;
     const World& world;
     std::mt19937 random;
     int attackWait = 0, eatWait = 0, noticeTime = 0, dangerWait = 0;

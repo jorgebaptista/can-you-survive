@@ -114,6 +114,8 @@ void Engine::reset()
     winterStart.emplace(*session);
     snuggle = 0;
     elapsed = epilogueTime = 0;
+    footfall = 0;
+    guide.reset();
     page = Page::Game;
     clearInput();
 }
@@ -129,6 +131,7 @@ void Engine::sleepForWinter()
 {
     session->hibernate();
     if (session->phase == Phase::Playing) return;
+    guide.reset();
     if (session->phase == Phase::Waking) {
         winterStart.emplace(*session);
         winterStart->phase = Phase::Playing;
@@ -165,7 +168,13 @@ void Engine::tick()
     snuggle = std::clamp(snuggle + (resting ? .055f : -.075f), 0.f, 1.f);
     // Resolve each accelerated tick so danger can interrupt a single hold.
     for (int step = 0; step < 6; ++step) {
+        const auto before = session->terrain();
         session->tick(dir);
+        guide.update(*session);
+        if (session->terrain() == Terrain::Water && before != Terrain::Water)
+            sound.play(Sample::Splash);
+        if (session->player.remaining == Run::StepTicks / 2 && session->terrain() == Terrain::Snow)
+            sound.play(Sample::Snow, ++footfall % 2 ? .89f : 1.04f);
         if (resting && session->phase == Phase::Playing && session->dark() && session->targetIndex() < 0) {
             sleepForWinter();
             return;
@@ -181,10 +190,44 @@ void Engine::tick()
     }
 }
 
+void Engine::syncAudio()
+{
+    const bool paused = session && session->phase == Phase::Paused;
+    sound.enable(focused && !muted && !paused);
+    float gain = 0;
+    if (page == Page::Intro) gain = 1;
+    if (session && session->phase != Phase::Lost) {
+        gain = session->year == Years ? .35f : session->year >= 5 ? .68f : 1.f;
+        if (session->phase == Phase::Survived)
+            gain *= std::max(0.f,1.f - float(epilogueTime)/2);
+    }
+    sound.score(gain);
+}
+
+void Engine::playCue(Cue cue)
+{
+    switch (cue) {
+    case Cue::Catch: sound.play(Sample::Bite,1.12f); break;
+    case Cue::Eat: sound.play(Sample::Bite,.92f); break;
+    case Cue::Store: sound.play(Sample::Store); break;
+    case Cue::Cub: if (!session->cubLeads()) sound.play(Sample::Cub); break;
+    case Cue::Hit: sound.play(Sample::Hit); break;
+    case Cue::Blocked: sound.play(Sample::Blocked); break;
+    case Cue::Twilight: sound.play(Sample::Warning); break;
+    case Cue::Dusk: sound.play(Sample::Wind); break;
+    case Cue::Winter:
+        if (session->lastShelter != session->player.cell()) sound.play(Sample::Crack,.84f);
+        sound.play(Sample::Wind);
+        break;
+    default: break;
+    }
+}
+
 void Engine::advance(double delta)
 {
     if (inEpilogue()) {
         if (focused) epilogueTime += std::clamp(delta, 0.0, .2);
+        syncAudio();
         return;
     }
     // Discard long stalls instead of charging the player for a suspended PC.
@@ -194,8 +237,9 @@ void Engine::advance(double delta)
         tick();
         elapsed -= 1.0 / Hz;
     }
+    syncAudio();
     if (session && session->cue != Cue::None) {
-        if (!muted) sound(session->cue);
+        playCue(session->cue);
         session->cue = Cue::None;
     }
 }

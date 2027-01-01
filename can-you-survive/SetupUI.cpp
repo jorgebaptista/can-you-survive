@@ -18,10 +18,13 @@ std::string bearing(Cell from, Cell to)
 {
     const Cell d = to - from;
     std::string result;
-    if (d.y) result = to_string(std::abs(d.y)) + (d.y < 0 ? " up" : " down");
-    if (d.x) {
-        if (d.y) result += "   ";
-        result += to_string(std::abs(d.x)) + (d.x < 0 ? " left" : " right");
+    auto distance = [](int n) {
+        return to_string(std::abs(n)) + (std::abs(n) == 1 ? " tile" : " tiles");
+    };
+    if (d.x) result = (d.x < 0 ? "Left " : "Right ") + distance(d.x);
+    if (d.y) {
+        if (d.x) result += "   /   ";
+        result += (d.y < 0 ? "Up " : "Down ") + (d.x ? to_string(std::abs(d.y)) : distance(d.y));
     }
     return result;
 }
@@ -92,13 +95,19 @@ void Engine::controls(gfx::RenderTarget& t)
         const bool story = mode == Mode::Story;
         label(t, story ? "Chapter 1 of 3    /    Home" : "Survival    /    Ten winters", 712, 216, 32, Sun);
         movement(347);
-        action(347, "Move onto two fish", "Your cub eats first. You keep the second.");
+        action(347, "Move onto two fish", story ? "Your cub eats first. You eat next." :
+                                                "Your cub eats first. You keep the second.");
         gfx::Sprite fish(food[1]);
         fish.setScale(3.2f,3.2f);
         fish.setPosition(1720,290);
         t.draw(fish);
-        keycap("E", 910, 519, 56);
-        action(519, "Eat for stamina  (optional)", "A stored fish counts as your meal.");
+        if (story) {
+            home(t, {933,519}, 26);
+            action(519, "Bring your cub home", "Follow the marker back to your den.");
+        } else {
+            keycap("E", 910, 519, 56);
+            action(519, "Eat for stamina  (optional)", "A stored fish counts as your meal.");
+        }
         sleep(688, story);
         keycap("Enter", 712, 843, 126, true);
         label(t, "Begin", 860, 843, 32, Mint);
@@ -108,19 +117,19 @@ void Engine::controls(gfx::RenderTarget& t)
         little.setOrigin(32,32);
         little.setPosition({742,940});
         t.draw(little);
-        label(t, story ? "Follow the marker. Bring your cub home." :
+        label(t, story ? "You both eat automatically. Extra fish restore stamina." :
                          "Keep away from rivals or press R to strike.", 786, 940, 31, Sun);
     } else {
-        label(t, "Your cub eats first. The next meal is yours.", 712, 218, 34, Sun);
+        label(t, "Story   /   Your cub eats first. You eat next automatically.", 712, 218, 29, Sun);
         movement(324);
         action(324, "Walk or swim", "Arrows work too. Move onto fish to catch them.");
         keycap("E", 910, 427, 56);
-        action(427, "Eat a stored fish", "You eat automatically at 25 stamina or less.");
+        action(427, "Survival only   /   Eat a stored fish", "You eat automatically at 25 stamina or less.");
         keycap("R", 910, 530, 56);
         action(530, "Strike a rival", "Or leave the shaded tiles to dodge.");
         sleep(633, false);
         home(t, {933,737}, 21);
-        action(736, "Story starts at home", "In chapter one, sleep at the gold house.");
+        action(736, "Story   /   Sleep at home in chapter 1", "After the den melts, any white snow works.");
 
         keycap("Esc", 712, 843, 86, true);
         label(t, "Back to menu", 820, 843, 31, Mint);
@@ -172,7 +181,7 @@ void Engine::pageArt(gfx::RenderTarget& t)
         std::string title, copy;
         if (page == Page::Story) {
             title = "Our changing ice";
-            copy = "The white tiles are places where you can sleep.\n"
+            copy = "Your den stands on white snow.\n"
                    "The blue ice can melt beneath your paws.\n\n"
                    "Your cub learns the way home by following you.\n"
                    "Each spring the two of you grow stronger.\n"
@@ -181,10 +190,12 @@ void Engine::pageArt(gfx::RenderTarget& t)
                    "The maps are fictional.";
         } else {
             title = "Made together";
-            copy = "Programming\nDesmond Delaney  /  Jorge Baptista\n\n"
-                   "Art\nIsabelle Rellinghaus\n\n"
-                   "Fish   skylerb, O2 The Rescue Assets\n"
-                   "Komika Parch   WolfBainX / Apostrophic Labs\n"
+            copy = "Programming    Desmond Delaney  /  Jorge Baptista\n"
+                   "Art    Isabelle Rellinghaus\n"
+                   "Fish    skylerb, O2 The Rescue Assets\n"
+                   "Komika Parch    WolfBainX / Apostrophic Labs\n\n"
+                   "Sound    IgnasD, Peludo, Tito and StarNinjas\n"
+                   "Music    Two Sets of Tracks, made with OpenAI Sound\n\n"
                    "Built with C++ and SFML";
         }
         label(t, title, 720, 239, 60, Mint);
@@ -210,15 +221,25 @@ void Engine::ending(gfx::RenderTarget& t)
     label(t, title, 960, 105, 70, Color::White, true);
     std::string line = survived ? "Your cub remembers the way home. There is no home to return to." :
         run.lostToRival ? "A rival struck you down. Step away before its warning fills." :
-        "You ran out of strength. Eat before a long swim.";
+        run.story() ? "You ran out of strength. Shorter swims save stamina." :
+                      "You ran out of strength. Eat before a long swim.";
     label(t, line, 960, 205, 36, Mint, true);
-    if (early) {
+    if (run.story() && !survived) {
+        mapArt(t, run.map, {435,310}, 13, false);
+        label(t, "Chapter " + to_string(run.chapter()) + " / 3", 930, 390, 48, Sun);
+        label(t, run.familyFed() ? "You both ate." : run.cubFed ? "Only your cub ate." : "You both needed food.", 930, 475, 34);
+        const char* tip = !run.cubFed ? "Move onto two fish. Your cub eats first." :
+            !run.familyFed() ? "Move onto a second fish to eat." :
+            run.shelter(p.cell()) ? "Hold Q to hibernate." :
+            run.needsDen() ? "Return to the gold house and hold Q." :
+            run.chapter() == 3 ? "Follow your cub to white snow." : "Hold Q on any white snow.";
+        label(t, tip, 930, 555, 32, Mint);
+    } else if (early) {
         mapArt(t, run.map, {435,310}, 13, false);
         label(t, to_string(run.ticks / Hz) + " seconds", 930, 390, 52, Sun);
         label(t, run.familyFed() ? "You had food for two." : run.cubFed ? "Your cub ate. You still needed food." : "You still needed two meals.", 930, 475, 34);
         const std::string tip = missedSleep ? "Hold Q to hibernate." :
             !run.familyFed() ? "Swim over a fish to collect it." :
-            run.needsDen() ? "Go to the gold house and hold Q." :
             run.terrain() != Terrain::Snow ? "Return to white snow early." :
             "Hold Q to rest between threats.";
         label(t, tip, 930, 555, 34, Mint);
@@ -231,14 +252,17 @@ void Engine::ending(gfx::RenderTarget& t)
         };
         compare(first, 1, 396);
         compare(run.map, run.year, 1134);
-        std::string memory = "The gold house marks where you began.";
-        if (run.wintersHome)
-            memory = "You spent " + to_string(run.wintersHome) +
-                     (run.wintersHome == 1 ? " winter" : " winters") + " together at your first den.";
-        label(t, memory, 960, 806, 32, Sun, true);
+        if (!run.story()) {
+            std::string memory = "The gold house marks where you began.";
+            if (run.wintersHome)
+                memory = "You spent " + to_string(run.wintersHome) +
+                         (run.wintersHome == 1 ? " winter" : " winters") + " together at your first den.";
+            label(t, memory, 960, 806, 32, Sun, true);
+        }
     }
-    label(t, "Fish caught   " + to_string(p.caught) + "      Rivals defeated   " + to_string(p.fights) +
-          "      Level   " + to_string(p.level), 960, 876, 31, Light, true);
+    if (!run.story())
+        label(t, "Fish caught   " + to_string(p.caught) + "      Rivals defeated   " + to_string(p.fights) +
+              "      Level   " + to_string(p.level), 960, 876, 31, Light, true);
     if (survived) label(t, "Enter   Play again       /       Esc   Menu", 960, 992, 43, Mint, true);
     else {
         label(t, run.story() ? "Enter   Retry chapter" : "Enter   Retry winter", 550, 992, 40, Mint, true);
@@ -268,14 +292,18 @@ void Engine::status(gfx::RenderTarget& t)
         label(t, who, x, 34, 26, Light);
         label(t, state, x, 81, 31, ready ? Mint : Sun);
     };
-    meal(917, "Cub", run.cubFed ? "Fed" : "Hungry", run.cubFed);
-    meal(1115, "You", p.meals ? "Fed" : p.fish ? "Ready" : "Hungry", p.fed());
-    gfx::Sprite fish(food[1]);
-    fish.setScale(2.4f,2.4f);
-    fish.setPosition(1310,14);
-    t.draw(fish);
-    label(t,"Stored   " + to_string(p.fish),1373,37,29);
-    label(t,p.fish ? "E   Eat for stamina" : p.meals ? "Meal eaten" : run.cubFed ? "Cub ate first" : "No fish yet",1318,82,24,p.fish ? Mint : Light);
+    meal(run.story() ? 1010 : 917, "Cub", run.cubFed ? "Fed" : "Hungry", run.cubFed);
+    if (run.story()) {
+        meal(1300, "You", p.meals ? "Fed" : "Hungry", p.meals > 0);
+    } else {
+        meal(1115, "You", p.meals ? "Fed" : p.fish ? "Ready" : "Hungry", p.fed());
+        gfx::Sprite fish(food[1]);
+        fish.setScale(2.4f,2.4f);
+        fish.setPosition(1310,14);
+        t.draw(fish);
+        label(t,"Stored   " + to_string(p.fish),1373,37,29);
+        label(t,p.fish ? "E   Eat for stamina" : p.meals ? "Meal eaten" : run.cubFed ? "Cub ate first" : "No fish yet",1318,82,24,p.fish ? Mint : Light);
+    }
     const bool wet = run.terrain() == Terrain::Water;
     const auto water = std::string(run.carrying() ? "Carrying  -" : "Swim  -") + to_string(run.swimCost()) + "/s";
     label(t, wet ? water : run.terrain() == Terrain::Snow ? "Snow" : "Thin ice",
@@ -285,9 +313,15 @@ void Engine::status(gfx::RenderTarget& t)
         box(t,0,120,1920,960, Color(5,22,44,106));
         box(t,425,374,1070,404,Ink);
         label(t, "Paused", 960, 443, 60, Mint, true);
-        label(t, "Level " + to_string(p.level) + "    /    XP " + to_string(p.xp) + " of " + to_string(p.xpNeed),
-              960, 517, 27, Light, true);
-        label(t, "WASD  Move    E  Eat    R  Hit    Hold Q  Sleep", 960, 582, 32, Color::White, true);
+        if (run.story()) {
+            label(t, "Your cub eats first. Extra fish restore stamina.", 960, 517, 30, Light, true);
+            label(t, run.needsDen() ? "WASD  Move    Hold Q at the gold house" :
+                                      "WASD  Move    R  Strike    Hold Q on snow", 960, 582, 32, Color::White, true);
+        } else {
+            label(t, "Level " + to_string(p.level) + "    /    XP " + to_string(p.xp) + " of " + to_string(p.xpNeed),
+                  960, 517, 27, Light, true);
+            label(t, "WASD  Move    E  Eat    R  Hit    Hold Q  Sleep", 960, 582, 32, Color::White, true);
+        }
         label(t, "Space   Continue       /       Esc   Leave run", 960, 693, 37, Mint, true);
         return;
     }
@@ -312,14 +346,16 @@ void Engine::status(gfx::RenderTarget& t)
         else if (run.fish.empty()) task = wet ? "Leave the water while you wait" : "Watch for a fish";
         else if (goal != here) task += "   /   " + bearing(here,goal);
     } else if (!run.shelter(here)) {
-        task = run.needsDen() ? "Return to the gold house" : "Reach white snow";
-        if (here != goal) task += "   /   " + bearing(here,goal);
+        task = run.needsDen() ? "Return to the gold house" :
+               run.cubLeads() ? "Follow your cub" : "Reach white snow";
+        const auto next = run.cubLeads() ? run.guideStep() : goal;
+        if (here != next) task += "   /   " + bearing(here,next);
         accent = Sun;
     } else if (!run.dark() && run.targetIndex() >= 0) {
         task = "Move away or press R to strike";
         accent = Sun;
     } else if (!run.dark() && !run.safeUntilDusk()) {
-        task = p.fish ? "Press E for stamina" : "Find more food to survive until dark";
+        task = !run.story() && p.fish ? "Press E for stamina" : "Find more food to survive until dark";
     } else {
         task = run.dark() ? "Q   Hibernate now" : "Hold Q to hibernate";
         accent = Mint;
@@ -330,10 +366,13 @@ void Engine::status(gfx::RenderTarget& t)
     else if (feedback.empty()) {
         if (run.targetIndex() >= 0 && (!run.familyFed() || !run.shelter(here))) feedback = "R   Strike or move away";
         else if (run.carrying()) feedback = "Carrying your cub costs extra stamina";
-        else if (run.familyFed() && p.fish && !p.meals) feedback = "Your meal is stored. Auto-eat at 25 stamina.";
+        else if (!run.story() && run.familyFed() && p.fish && !p.meals) feedback = "Your meal is stored. Auto-eat at 25 stamina.";
         else if (!run.story() && run.familyFed() && run.shelterWillMelt()) feedback = "Safe tonight. This snow melts in spring.";
+        else if (run.cubLeads() && !run.shelter(here))
+            feedback = "Your cub knows the way to white snow.";
         else if (run.familyFed()) feedback = "Both fed for winter";
         else if (run.fish.empty()) feedback = run.cubFed ? "One more meal for you" : "Two meals needed";
+        else if (run.story() && run.cubFed) feedback = "Move onto the next fish to eat.";
         else feedback = run.cubFed ? "Move onto food to secure your meal" : "Move onto the marked food. Your cub eats first.";
     }
     const auto top = camera.getCenter() - camera.getSize()/2.f;
@@ -351,7 +390,7 @@ void Engine::status(gfx::RenderTarget& t)
     const float y = p.position().y < top.y + 250 ||
         (center(goal).y < top.y + 190 && p.position().y < top.y + 700) ? 990.f : 207.f;
     box(t,422,y-64,1076,128,Ink);
-    label(t,task,960,y-22,34,accent,true);
+    label(t,task,960,y-22,task.size() > 44 ? 30 : 34,accent,true);
     label(t,feedback,960,y+27,28,run.mealNotice.empty() ? Light : Mint,true);
     if (resting) box(t,422,y+59,1076.f*run.ticks/Run::Dusk,5,Mint);
 }
@@ -380,8 +419,9 @@ void Engine::waking(gfx::RenderTarget& t)
     if (run.story()) {
         label(t,"Year " + to_string(run.year) + "   /   " + to_string(run.map.snowCount()) + " snow tiles left",775,459,29,Light);
         label(t,run.year == 5 ? "Thin ice covers your old den." : "Your first den is open water.",775,539,36,Sun);
-        label(t,run.year == 5 ? "Swim across or walk around for a fish." : "Find two meals before you run out of strength.",775,619,30);
-        label(t,"Now you can sleep on any white snow.",775,671,30,Mint);
+        label(t,run.year == 5 ? "Swim with your cub or walk to save stamina." :
+                                "Find two meals. Then follow your cub.",775,619,32);
+        label(t,"Hold Q on any white snow to sleep.",775,678,32,Mint);
         label(t,"Space   Continue      /      Esc   Leave run",775,790,31,Mint);
         return;
     }

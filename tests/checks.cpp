@@ -248,6 +248,11 @@ void familyMeals(const World& world)
     for (int i = 0; i < Run::StepTicks; ++i) run.tick(3);
     CHECK(run.familyFed() && run.player.caught == 2 && run.player.fish == 1);
     CHECK(run.player.meals == 0 && run.player.xp == Player::FishXP);
+    Run hungry = run;
+    hungry.player.stamina = Run::AutoEat;
+    hungry.tick();
+    CHECK(hungry.player.fish == 0 && hungry.familyFed() && hungry.player.stamina > Run::AutoEat);
+    CHECK(hungry.mealNotice.find("Auto-eat") == 0 && hungry.cue == Cue::Eat);
     run.eat();
     CHECK(run.player.meals == 1 && run.player.fish == 0 && run.player.xp == 2 * Player::FishXP);
     for (int i = 0; i < Run::StepTicks; ++i) run.tick(2);
@@ -351,24 +356,40 @@ void storyRoute(const World& world)
     };
     CHECK(run.needsDen() && run.enemies.empty() && run.fish.size() == 2);
     CHECK(run.destination() == home + Directions[3]*3 && run.swimCost() == 10);
+    run.eat();
+    CHECK(run.mealNotice.empty() && run.cue == Cue::None);
     walk(3,3);
     CHECK(run.cubFed && !run.familyFed() && run.cue == Cue::Catch);
+    CHECK(run.mealPopup == "Cub fed!" && run.player.fish == 0);
+    Run full = run;
+    full.player.stamina = full.player.maxStamina;
+    full.fish.push_back({full.player.cell(), true});
+    full.tick();
+    CHECK(full.familyFed() && full.player.meals == 1 && full.player.fish == 0);
+    CHECK(full.mealNotice == "You ate" && full.mealPopup == "You ate!" && full.cue == Cue::Eat);
+    for (int i = 0; i < Hz; ++i) full.tick();
+    CHECK(full.carrying() && full.swimCost() == 12);
     walk(2,6);
     walk(1,1);
-    CHECK(run.familyFed() && run.player.fish == 1 && run.cue == Cue::Store);
+    CHECK(run.familyFed() && run.player.fish == 0 && run.cue == Cue::Eat);
+    CHECK(run.mealPopup == "You ate!" && run.player.meals == 1 && run.player.xp == 2 * Player::FishXP);
     CHECK(run.destination() == home);
-    Run hungry = run;
-    hungry.player.stamina = Run::AutoEat;
-    hungry.tick();
-    CHECK(hungry.player.fish == 0 && hungry.familyFed() && hungry.player.stamina > Run::AutoEat);
-    CHECK(hungry.mealNotice.find("Auto-eat") == 0 && hungry.cue == Cue::Eat);
+    run.eat();
+    CHECK(run.mealPopup == "You ate!" && run.cue == Cue::Eat);
+    Run extra = run;
+    extra.player.stamina = 10;
+    extra.fish.push_back({extra.player.cell(), true});
+    extra.tick();
+    CHECK(extra.player.fish == 0 && extra.player.meals == 2 && extra.player.caught == 3);
+    CHECK(extra.player.stamina >= 34 && extra.mealNotice.find("+25 stamina") != std::string::npos);
+    CHECK(extra.player.xp == 3 * Player::FishXP && extra.cue == Cue::Eat);
     walk(0,1);
     CHECK(run.terrain() == Terrain::Snow && !run.canRest());
     run.ticks = Run::Dusk;
     run.hibernate();
     CHECK(run.phase == Phase::Playing);
     walk(3,3);
-    CHECK(run.atDen() && run.player.fish == 1);
+    CHECK(run.atDen() && run.player.fish == 0 && run.familyFed());
     run.hibernate();
     CHECK(run.phase == Phase::Waking && run.year == 5 && run.previousYear() == 1);
     CHECK(run.enemies.size() == 2 && run.map.at(home) == Terrain::Ice && !run.familyFed());
@@ -378,7 +399,7 @@ void storyRoute(const World& world)
     CHECK(run.fish.size() == 2);
     for (int year : {5,10}) {
         run.cubFed = true;
-        run.player.fish = 1;
+        run.player.feed(25);
         run.ticks = Run::Dusk;
         run.hibernate();
         if (year == 5) {
@@ -390,11 +411,51 @@ void storyRoute(const World& world)
     CHECK(run.phase == Phase::Survived);
 }
 
+void storyGuide(const World& world)
+{
+    Run run(world, 7, Mode::Story);
+    run.year = Years;
+    run.cubFed = true;
+    run.player.feed(25);
+    const Cell here{10,10};
+    run.player.origin = run.player.target = here;
+    for (Cell p : run.map.matching(Terrain::Snow)) run.map.at(p) = Terrain::Ice;
+    run.map.at({10,9}) = run.map.at({11,11}) = Terrain::Snow;
+    run.enemies.emplace_back(Cell{10,8}, Years);
+    run.enemies.back().step(1, Hz);
+    run.map.at({10,11}) = Terrain::Water;
+    run.map.at({11,10}) = Terrain::Ice;
+    CHECK(run.destination() == Cell(11,11) && run.guideStep() == Cell(11,10));
+    for (Cell d : Directions) if (d.y != -1) run.enemies.emplace_back(here + d, Years);
+    CHECK(run.guideStep() == here && run.destination() == here);
+}
+
+bool cautiousStory(const World& world, unsigned seed)
+{
+    Run run(world, seed, Mode::Story);
+    for (int year : {1,5,10}) {
+        CHECK(run.year == year && !run.familyFed());
+        while (run.phase == Phase::Playing && run.ticks < 2 * Run::Dusk) {
+            const int move = nextMove(run, Strategy::Cautious);
+            if (move == HibernateAction) run.hibernate();
+            else run.tick(move);
+            CHECK(run.player.fish == 0);
+        }
+        if (run.phase != Phase::Waking && run.phase != Phase::Survived) return false;
+        if (year != Years) run.pause();
+    }
+    return run.phase == Phase::Survived && run.wintersHome == 1 && run.player.caught >= 6;
+}
+
 int main() try {
     grids();
     scenarios();
     World world;
     storyRoute(world);
+    storyGuide(world);
+    bool completed = false;
+    for (unsigned seed : {1, 2, 42, 7, 19}) completed |= cautiousStory(world, seed);
+    CHECK(completed);
     openingRoutes(world);
     familyMeals(world);
     swimmingTurns(world);

@@ -9,7 +9,16 @@ Jorge Baptista and Desmond Delaney programmed the game. Isabelle Rellinghaus dre
 - Fish sprites by [skylerb](https://opengameart.org/users/skylerb) from [O2 The Rescue Assets COMP 1501A](https://opengameart.org/content/o2-the-rescue-assets-comp-1501a), [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
 - The prototype also credited digit1024 for *Ice Block* and rapidpunches for *Galapagos Penguin and Polar Bear* on OpenGameArt. The team replaced those sprite files during development. Their credits are retained here for provenance.
 - Komika Parch by WolfBainX and Apostrophic Laboratories. The unmodified font comes with its original terms in `fonts/Komika-terms.txt`. [Font distribution](https://www.1001fonts.com/komika-parch-font.html).
-- The game generates its own sound effects on Windows and in the browser.
+
+## Audio
+
+*Two Sets of Tracks* is an original instrumental generated for this game with OpenAI Sound. Both editions use a mono 24 kHz mix, with a quieter score as the ice retreats. Short synthesized calls, warnings and combat sounds accompany the field recordings.
+
+The following recordings use [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The game uses selected takes, trimmed, levelled and converted to mono PCM. A short lead-in separates the bite from the splash.
+
+- IgnasD — [snow footsteps](https://opengameart.org/content/walking-on-snow-sound), [wind](https://opengameart.org/content/wind) and [breaking ice](https://opengameart.org/content/ice-breakingshattering).
+- [Peludo](https://rnan.itch.io/) — [water splash](https://opengameart.org/content/water-splash-and-sand-footsteps).
+- Tito and StarNinjas — [eating crunch](https://opengameart.org/content/7-eating-crunches).
 
 ## Libraries
 

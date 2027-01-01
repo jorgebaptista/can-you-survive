@@ -33,7 +33,7 @@ void Engine::key(K::Key code)
 #else
     if (code == K::F11) { fullscreen = !fullscreen; open(); return; }
 #endif
-    if (code == K::M) { muted = !muted; return; }
+    if (code == K::M) { muted = !muted; syncAudio(); return; }
     if (page == Page::Menu) {
         if (code == K::Up || code == K::W) selection = (selection+MenuItems-1) % MenuItems;
         if (code == K::Down || code == K::S) selection = (selection+1) % MenuItems;
@@ -65,6 +65,7 @@ void Engine::key(K::Key code)
     if (run.phase == Phase::Lost || run.phase == Phase::Survived) {
         if (run.phase == Phase::Lost && code == K::Enter && winterStart) {
             session.emplace(*winterStart);
+            guide.reset();
             snuggle = 0;
             elapsed = 0;
             clearInput();
@@ -79,6 +80,7 @@ void Engine::key(K::Key code)
         return;
     }
     if (run.phase != Phase::Playing) return;
+    if (code == K::E && run.story()) return;
     if (code != K::Q) {
         resting = false;
         pendingSleep = false;
@@ -100,6 +102,7 @@ void Engine::focus(bool active)
 {
     focused = active;
     elapsed = 0;
+    syncAudio();
     if (active) return;
     clearInput();
     if (session && session->phase == Phase::Playing) session->pause();

@@ -3,6 +3,11 @@ param([Parameter(Mandatory)][string]$Folder)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath $Folder).Path
 $exe = Join-Path $root 'can-you-survive.exe'
+foreach ($sound in 'theme','wind','step','crack','bite','splash') {
+    if ((Get-Item -LiteralPath (Join-Path $root "audio/$sound.wav")).Length -le 44) {
+        throw "Empty sound file $sound"
+    }
+}
 if ((Get-ChildItem -LiteralPath $root -Recurse -Filter '*.exe').Count -ne 1 -or
     (Get-ChildItem -LiteralPath $root -Recurse -Filter '*.dll').Count) {
     throw 'Expected one standalone executable and no private DLLs.'

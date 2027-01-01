@@ -13,6 +13,7 @@ struct Playtest {
     static void run(bool record)
     {
         Engine e;
+        e.sound.enable(false);
         sf::RenderTexture t;
         auto size = [&](unsigned w, unsigned h) {
             e.resize({w,h});
@@ -54,18 +55,57 @@ struct Playtest {
         };
         move(K::A,6);
         move(K::S,1);
-        capture("stored");
-        e.key(K::E);
+        if (e.session->player.fish || !e.session->familyFed()) throw std::runtime_error("Story meal failed");
         capture("ate");
         move(K::W,1);
-        move(K::D,3);
+        move(K::D,2);
+        walk(1);
+        if (!e.guide.active || e.guide.position != center(e.world.spawns.player))
+            throw std::runtime_error("Cub didn't reach the den first");
+        capture("leading-home");
+        move(K::D,1);
         capture("story-home");
         pressQ();
         for (int i=0; i<6*Hz; ++i) e.tick();
         releaseQ();
         if (e.session->year != 5) throw std::runtime_error("Story did not advance");
         capture("story-wake");
+        if (e.guide.active) throw std::runtime_error("Stale cub guide");
+        e.key(K::Space);
+        auto& story = *e.session;
+        story.enemies.clear();
+        story.cubFed = true;
+        story.player.feed(25);
+        story.ticks = Run::Dusk;
+        e.key(K::Q);
+        capture("last-spring");
+        e.key(K::Space);
+        story.enemies.clear();
+        const Cell channel(11,4);
+        story.player.origin = story.player.target = channel;
+        story.cub.origin = story.cub.target = channel;
+        story.map.at({11,5}) = Terrain::Water;
+        story.cubFed = true;
+        walk(3);
+        if (!story.carrying()) throw std::runtime_error("Cub didn't board");
+        story.fish.push_back({channel,true});
+        walk(1);
+        if (story.carrying() || !e.guide.active || e.guide.position != center({11,5}))
+            throw std::runtime_error("Cub didn't lead the swim back");
+        capture("leading-swim");
+        move(K::S,1);
+        capture("leading-shore");
+        move(K::S,1);
+        story.ticks = Run::Dusk;
+        e.key(K::Q);
+        if (!e.inEpilogue()) throw std::runtime_error("Story finale missing");
+        e.epilogueTime = .85;
+        capture("story-glance");
+        e.key(K::Enter);
+        capture("story-ending");
+        e.key(K::Escape);
         e.mode = Mode::Survival;
+        e.reset();
         auto& rest = e.session.emplace(e.world, 1u);
         rest.enemies.clear();
         pressQ();

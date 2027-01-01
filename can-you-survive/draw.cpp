@@ -113,7 +113,7 @@ void Engine::landscape(gfx::RenderTarget& t)
     }
     const auto den = center(world.spawns.player);
     const auto goal = run.destination();
-    const bool guide = run.familyFed() || !run.fish.empty();
+    const bool showGoal = run.familyFed() || !run.fish.empty();
     // Mark the exact tile, including when a fish or bear covers its centre.
     auto mark = [&](Cell tile) {
         const Point point = center(tile);
@@ -127,12 +127,13 @@ void Engine::landscape(gfx::RenderTarget& t)
         }
     };
     if (run.choosingFish()) { for (const auto& f : run.fish) mark(f.cell); }
-    else if (guide) mark(goal);
-    const bool homeGoal = run.needsDen() && !run.atDen();
+    else if (showGoal) mark(goal);
+    const bool homeGoal = run.needsDen() && !run.atDen() &&
+                          !(guide.active && nearestCell(guide.position) == world.spawns.player);
     if (run.denOpen() || !run.story())
         home(t,homeGoal ? den : den+Point(-40,-39),homeGoal ? 34.f : 17.f);
-    Point trail = run.cub.position();
-    if (run.landing()) {
+    Point trail = guide.active ? guide.position : run.cub.position();
+    if (run.landing() && !guide.active) {
         const float progress = 1.f - float(run.player.remaining)/run.player.duration;
         trail += (pos-trail)*progress;
     }
@@ -181,6 +182,13 @@ void Engine::landscape(gfx::RenderTarget& t)
         const float u = float(fed%beat)/beat;
         lift = (fed < beat ? 14.f : 8.f)*4*u*(1-u)*(1-snuggle);
         cubFrame = fed/5%6;
+    } else if (guide.active && !ride) {
+        direction = guide.direction;
+        cubFrame = guide.moving ? run.ticks/3%6 : 0;
+        // Turn back on arrival, then give a little beckoning bounce.
+        const int beat = guide.waiting%(2*Hz);
+        if (beat > 0 && beat < Hz/4)
+            lift = 7*std::sin(3.141593f*beat/(Hz/4))*(1-snuggle);
     } else if (!run.cub.remaining && !run.player.remaining && !ride && !snuggle &&
                run.map.at(run.cub.origin) != Terrain::Water) {
         // Older cubs venture farther forward and look where the adult is headed.
@@ -197,13 +205,36 @@ void Engine::landscape(gfx::RenderTarget& t)
     cub.setOrigin(32,32);
     cub.setScale(scale,scale);
     const Point pose = feet - Point(0,lift);
-    cub.setPosition(pose + (back-pose)*ride);
+    Point at = pose + (back-pose)*ride;
+    const bool swimming = run.cubLeads() && guide.active &&
+                          run.map.at(nearestCell(guide.position)) == Terrain::Water;
+    if (swimming) {
+        cub.setTextureRect({64*cubFrame,0,64,47});
+        at.y += 4*std::sin(run.ticks*.18f);
+    }
+    cub.setPosition(at);
     if (ride == 0) {
         // A soft contact shadow keeps the small blue silhouette legible on ice.
-        box(t,feet.x-24*scale,feet.y+12*scale,48*scale,8*scale,gfx::Color(13,50,82,65));
+        if (swimming) {
+            for (float side : {-1.f,1.f})
+                box(t,at.x+side*22-10,at.y+13,20,3,gfx::Color(156,234,255,200));
+        } else box(t,feet.x-24*scale,feet.y+12*scale,48*scale,8*scale,gfx::Color(13,50,82,65));
         t.draw(cub);
     }
     for (Fish f : run.fish) {
+        const float age = float(run.ticks-f.spawnedAt)/Hz;
+        if (run.story() && f.spawnedAt >= 0 && age < 1) {
+            const gfx::Color foam(192,238,255,gfx::Uint8(210*(1-age)));
+            const float radius = 23 + 39*age;
+            Point last = center(f.cell)+Point(radius,0);
+            for (int i = 1; i <= 36; ++i) {
+                const float a = 6.2831853f*i/36;
+                const Point p = center(f.cell)+Point(radius*std::cos(a),.68f*radius*std::sin(a));
+                const gfx::Vertex line[] = {{last,foam},{p,foam}};
+                t.draw(line,2,gfx::Lines);
+                last = p;
+            }
+        }
         gfx::Sprite sprite(food[f.sea]);
         sprite.setOrigin(10,10);
         sprite.setScale(2.6f,2.6f);

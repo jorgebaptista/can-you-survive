@@ -1,5 +1,6 @@
 #include "Run.h"
 #include <algorithm>
+#include <queue>
 #include <stdexcept>
 
 World::World()
@@ -19,7 +20,7 @@ Run::Run(const World& data, unsigned seed, Mode selected)
 
 int Run::swimCost() const
 {
-    return story() ? (carrying() ? 14 : 10) : (carrying() ? Player::CarryCost : Player::SwimCost);
+    return story() ? (carrying() ? 12 : 10) : (carrying() ? Player::CarryCost : Player::SwimCost);
 }
 
 bool Run::shelter(Cell p) const
@@ -29,13 +30,59 @@ bool Run::shelter(Cell p) const
 
 Cell Run::destination() const
 {
-    if (familyFed()) return needsDen() ? world.spawns.player : nearestSnow();
+    return story() ? guide().goal : survivalDestination();
+}
+
+Cell Run::survivalDestination() const
+{
+    if (familyFed()) return nearestSnow();
     const auto here = player.cell();
     auto cost = [here](Cell p){ return std::abs(p.x-here.x) + std::abs(p.y-here.y); };
     if (fish.empty()) return here;
     return std::min_element(fish.begin(),fish.end(),[&](Fish a, Fish b){
         return cost(a.cell) < cost(b.cell);
     })->cell;
+}
+
+Cell Run::guideStep() const
+{
+    return guide().first;
+}
+
+Run::Guide Run::guide() const
+{
+    const Cell here = player.cell();
+    const bool fed = familyFed();
+    if (!fed && fish.empty()) return {here, here};
+    const Cell fixed = story() ? here : survivalDestination();
+    auto goal = [&](Cell p) {
+        if (!story()) return p == fixed;
+        if (fed) return shelter(p);
+        return std::any_of(fish.begin(), fish.end(), [p](Fish f){ return f.cell == p; });
+    };
+    // Breadth first, visiting dry steps before swims at equal distance.
+    bool seen[Tilemap::Side][Tilemap::Side]{};
+    seen[here.x][here.y] = true;
+    for (const auto& bear : enemies) {
+        seen[bear.origin.x][bear.origin.y] = true;
+        seen[bear.target.x][bear.target.y] = true;
+    }
+    std::queue<Guide> pending;
+    pending.push({here, here});
+    while (!pending.empty()) {
+        const auto step = pending.front();
+        pending.pop();
+        if (goal(step.goal)) return step;
+        for (bool water : {false, true}) {
+            for (Cell d : Directions) {
+                const Cell p = step.goal + d;
+                if (!Tilemap::contains(p) || seen[p.x][p.y] || (map.at(p) == Terrain::Water) != water) continue;
+                seen[p.x][p.y] = true;
+                pending.push({p, step.goal == here ? p : step.first});
+            }
+        }
+    }
+    return {here, here};
 }
 
 void Run::meal(const std::string& text, Cue sound, const std::string& popup)
@@ -167,7 +214,7 @@ void Run::hibernate()
 
 void Run::eat()
 {
-    eatFish(false);
+    if (!story()) eatFish(false);
 }
 
 void Run::eatFish(bool automatic)
@@ -195,7 +242,7 @@ void Run::showGain(std::string result, int stamina, int health)
     if (player.health > health) result += "   +" + std::to_string(player.health-health) + " health";
     const auto popup = player.stamina > stamina ? "+" + std::to_string(player.stamina-stamina) + " stamina" :
                        player.health > health ? "+" + std::to_string(player.health-health) + " health" : "Fed";
-    meal(result, Cue::Eat, popup);
+    meal(result, Cue::Eat, story() ? "You ate!" : popup);
 }
 
 bool Run::vacant(Cell p) const
@@ -354,7 +401,7 @@ void Run::updateTerrain()
     if (water.empty()) return;
     Cell p = pick(water);
     map.at(p) = Terrain::Water;
-    fish.push_back({p, true});
+    fish.push_back({p, true, false, ticks});
 }
 
 void Run::updateFood()
@@ -370,9 +417,11 @@ void Run::updateFood()
             cubFed = true;
             cubFedAt = ticks;
             meal("Your cub ate the first meal", Cue::Catch, "Cub fed!");
+        } else if (f.sea && !story()) {
+            meal("+1 fish stored   /   Your meal is ready", Cue::Store, "+1 fish");
         } else {
-            if (f.sea) meal("+1 fish stored   /   Your meal is ready", Cue::Store, "+1 fish");
-            else showGain("You ate the rival's meal", stamina, health);
+            if (f.sea) player.eat();
+            showGain(f.sea ? "You ate" : "You ate the rival's meal", stamina, health);
         }
         return true;
     }), fish.end());
@@ -425,7 +474,7 @@ void Run::tick(int direction)
     updateFood();
     swimTicks = terrain() == Terrain::Water ? swimTicks + 1 : 0;
     liftTicks = std::clamp(liftTicks + (carrying() ? 1 : -1), 0, LiftTime);
-    if (player.fish && player.stamina <= AutoEat) eatFish(true);
+    if (!story() && player.fish && player.stamina <= AutoEat) eatFish(true);
     player.drain(terrain(), swimCost());
     if (!returns.empty() && ticks >= returns.front()) {
         spawnEnemy();
