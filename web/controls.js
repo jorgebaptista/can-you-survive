@@ -55,7 +55,7 @@ window.startGame = function startGame(game, canvas, fail) {
     const down = event.type === "keydown";
     if (down && (event.altKey || event.metaKey || event.ctrlKey)) return;
     const letter = event.key.toUpperCase();
-    const code = named.get(event.key) ?? (/^[1-5ADEFMQRSW]$/.test(letter) ? letter.charCodeAt(0) : 0);
+    const code = named.get(event.key) ?? (/^[1-6ADEFMQRSW]$/.test(letter) ? letter.charCodeAt(0) : 0);
     if (!code) return;
     event.preventDefault();
     if (event.repeat) return;

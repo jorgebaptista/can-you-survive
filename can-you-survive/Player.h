@@ -10,7 +10,7 @@ struct Player : PolarBear {
     bool fed() const { return meals > 0 || fish > 0; }
     static constexpr int WalkCost = 2, SwimCost = 16, CarryCost = 24;
     // Charge the occupied terrain once per fixed tick.
-    void drain(Terrain terrain, bool carrying = false);
+    void drain(Terrain terrain, int waterCost = SwimCost);
     // Rival hits postpone the next passive heal.
     void hurt(int amount);
     bool eat();

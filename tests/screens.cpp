@@ -38,6 +38,34 @@ struct Playtest {
         };
         auto pressQ = [&] { event(sf::Event::KeyPressed, K::Q); };
         auto releaseQ = [&] { event(sf::Event::KeyReleased, K::Q); };
+        capture("story-start");
+        event(sf::Event::KeyPressed, K::W);
+        event(sf::Event::KeyPressed, K::D);
+        auto walk = [&](int count) { for (int i=0; i<count*Run::StepTicks; ++i) e.tick(); };
+        walk(3);
+        event(sf::Event::KeyReleased, K::W);
+        event(sf::Event::KeyReleased, K::D);
+        if (!e.session->cubFed) throw std::runtime_error("Missed new direction");
+        capture("cub-fed");
+        auto move = [&](K::Key key, int count) {
+            event(sf::Event::KeyPressed, key);
+            walk(count);
+            event(sf::Event::KeyReleased, key);
+        };
+        move(K::A,6);
+        move(K::S,1);
+        capture("stored");
+        e.key(K::E);
+        capture("ate");
+        move(K::W,1);
+        move(K::D,3);
+        capture("story-home");
+        pressQ();
+        for (int i=0; i<6*Hz; ++i) e.tick();
+        releaseQ();
+        if (e.session->year != 5) throw std::runtime_error("Story did not advance");
+        capture("story-wake");
+        e.mode = Mode::Survival;
         auto& rest = e.session.emplace(e.world, 1u);
         rest.enemies.clear();
         pressQ();
@@ -72,6 +100,8 @@ struct Playtest {
         capture("surrounded");
         rest.enemies.clear();
         // Even exhausted bears can pass time if they can survive until dusk.
+        rest.player.fish = 0;
+        rest.player.meals = 1;
         rest.player.stamina = 0;
         rest.player.health = 100;
         pressQ();
@@ -81,10 +111,10 @@ struct Playtest {
         capture("snuggle");
         releaseQ();
         rest.player.health = 10;
-        rest.player.stamina = Run::RestThreshold;
+        rest.player.stamina = 20;
         pressQ();
         for (int i = 0; i < Hz; ++i) e.tick();
-        if (e.resting || rest.player.stamina > Run::RestThreshold)
+        if (e.resting || rest.player.stamina > 20)
             throw std::runtime_error("Low stamina rest");
         releaseQ();
         rest.player.health = 100;
@@ -92,12 +122,8 @@ struct Playtest {
         rest.ticks = Run::Dusk - 3;
         pressQ();
         e.tick();
-        pressQ();
-        if (e.resting || !rest.dark() || rest.ticks != Run::Dusk || rest.phase != Phase::Playing)
-            throw std::runtime_error("Rest skipped night");
+        if (e.resting || rest.phase != Phase::Waking) throw std::runtime_error("One hold did not sleep");
         releaseQ();
-        pressQ();
-        if (rest.phase != Phase::Waking) throw std::runtime_error("Night Q failed");
         // Lose the second winter, then replay the same opening from the snapshot.
         if (rest.wintersHome != 1) throw std::runtime_error("Forgot the first den");
         capture("home");
@@ -146,7 +172,7 @@ struct Playtest {
         }
         e.reset();
         auto& edge = e.session.emplace(e.world, 1u);
-        for (int i = 0; i < 90; ++i) edge.tick(0);
+        for (int i = 0; i < 3*Run::StepTicks; ++i) edge.tick(0);
         e.key(K::E);
         capture("north");
         edge.enemies = {Enemy(edge.player.cell() + Directions[3], 1)};
@@ -175,7 +201,7 @@ struct Playtest {
         e.key(K::Escape);
         capture("paused");
         e.key(K::Escape);
-        for (int i : {2,3,4}) {
+        for (int i : {3,4,5}) {
             e.menuChoice(i-1);
             capture("page" + std::to_string(i));
             e.key(K::Escape);
@@ -230,7 +256,7 @@ struct Playtest {
                 if (step % 60 == 0) { e.draw(t); t.display(); }
                 if (!retry && attempt.year == 3) {
                     if (attempt.ticks == 1) capture("journey");
-                    if (attempt.ticks == 93) capture("carry");
+                    if (attempt.ticks == 54) capture("carry");
                     if (record && attempt.ticks <= 360 && attempt.ticks % 4 == 0) {
                         e.draw(t);
                         t.display();

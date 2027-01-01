@@ -18,6 +18,9 @@ public:
 private:
     friend struct Playtest;
     enum class Page { Menu, Story, Help, Credits, Intro, Game };
+    static constexpr int MenuItems = 6;
+    static constexpr float MenuFirst = 318, MenuStep = 82;
+    Mode mode = Mode::Story;
     World world;
     std::optional<Run> session, winterStart;
     static constexpr double EpilogueDuration = 11;
@@ -27,6 +30,7 @@ private:
     bool animating() const;
     void epilogue(gfx::RenderTarget& target);
     void sleepForWinter();
+    void requestSleep();
 #ifdef __EMSCRIPTEN__
     friend struct Browser;
 #else
@@ -54,7 +58,8 @@ private:
     Sheets hero, rivals;
     Page page = Page::Menu;
     int selection = 0, queued = -1;
-    std::array<bool, gfx::Keyboard::KeyCount> held{};
+    std::array<unsigned, gfx::Keyboard::KeyCount> held{};
+    unsigned pressOrder = 0;
     bool muted = false, fullscreen = false;
     bool focused = true;
     bool resting = false, pendingSleep = false;

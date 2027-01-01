@@ -1,9 +1,9 @@
 #include "Player.h"
 #include <algorithm>
 
-void Player::drain(Terrain terrain, bool carrying)
+void Player::drain(Terrain terrain, int waterCost)
 {
-    costRemainder += terrain == Terrain::Water ? (carrying ? CarryCost : SwimCost) : WalkCost;
+    costRemainder += terrain == Terrain::Water ? waterCost : WalkCost;
     const int cost = costRemainder / Hz;
     costRemainder %= Hz;
     const int paid = std::min(stamina, cost);

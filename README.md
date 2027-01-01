@@ -2,7 +2,7 @@
 
 You start beside a patch of white snow. Ten winters from now, will it still be there?
 
-Guide a polar bear and its cub through ten handcrafted maps of a changing Arctic. Swim for food, shelter on snow and decide when to stand your ground. Allow a few minutes for a run. Resting can shorten the wait for nightfall. The maps tell a story about sea ice loss over a fictional decade.
+Guide a polar bear and its cub across a changing Arctic. **Story** visits three moments in a fictional decade. Start at Home in year 1, face The Melt in year 5 and see What's Left in year 10. **Survival** takes you through all ten winters with rivals and tougher swims from the start.
 
 ![Two bears at their den beneath the northern lights](docs/menu.png)
 
@@ -20,13 +20,13 @@ Extract the entire Windows x64 ZIP and open **can-you-survive.exe**. Keep the ma
 
 ## How to play
 
-Move onto a fish to catch it. Orange marks food on the map. The yellow square follows your bear. The gold house marks your first den. Bring your cub home in the early winters or sleep on any white snow. Your cub follows your tracks. After one second in open water (about two tiles), you carry your cub. Swimming drains 16 stamina per second, rising to 24 while carrying. Step onto ice or snow to let the cub catch up. When your stamina is gone, you lose health.
+1. **Follow the gold corners.** Move onto a fish. Your cub eats the first meal each winter. Look for **Cub fed!**
+2. **Get your meal.** Your next fish goes into storage. **You · Ready** means you already have enough food for winter. Press **E** to recover up to 25 stamina now, or keep it. At 25 stamina or less you eat automatically. **You · Fed** means your meal still counts even with zero fish left.
+3. **Hold Q at shelter.** In the first chapter of Story, bring the cub back to the gold house. In later chapters and all of Survival, any white snow works. Blue ice can melt. Hold through nightfall to sleep, or release to stop. If it's already night, press Q once.
 
-When **Pick one** appears, two fishing spots share a shoal. Take the short swim or walk the longer route to the water's edge. Catching one fish scares the other away.
+The sky dims five seconds before nightfall. Daylight lasts 30 seconds. Holding Q passes time six times faster. Stamina still drains and rivals still move. Nearby rivals interrupt rest. Step away or use **R** to strike. In spring you recover health and stamina and gain experience for stored fish. If your shelter melts, you move together to snow.
 
-Each winter needs **two meals**. Your cub eats the first fish or rival drop automatically. The next meal is yours. Eat a fish for stamina or save it for winter. The sky starts to dim five seconds before nightfall. After 30 seconds, stop on white snow and hibernate. You regain health and stamina and exchange all stored fish for experience. You can live through all ten winters without a fight. Level 7 is an optional milestone.
-
-With food for both bears, stand on white snow and hold **Q** to pass daylight six times faster. Stamina still drains and rivals still move. You can rest while exhausted if you have enough health to last until dusk. Rest stops if you release Q, move, lose focus, face a nearby rival or reach nightfall. Press Q again to sleep. If your shelter melts, the spring map shows where you moved.
+On the minimap, orange marks food and yellow marks your bear. When asked to choose a fish, a short swim and a longer walk lead to the same shoal. Catching either scares the other away. Your cub rides on your back after two tiles' worth of time in water. Swimming costs 10 stamina per second in Story, rising to 14 while carrying. Survival costs 16 and 24 respectively. With no stamina left, you lose health.
 
 | Key | Action |
 | --- | --- |
@@ -35,7 +35,7 @@ With food for both bears, stand on white snow and hold **Q** to pass daylight si
 | 1 on the loss screen | Start over from the first winter |
 | E | Eat a stored fish |
 | R | Strike the marked rival at a cost of two stamina. Leave its shaded tiles before the warning fills. |
-| Q | Hold to rest on snow in daylight. Press after dark to hibernate. |
+| Q | Hold at shelter to rest through dusk and hibernate. Release to stop. |
 | Space | Pause or continue |
 | Esc | Pause, then press again to leave the run. Go back from a menu page. |
 | M | Toggle sound |

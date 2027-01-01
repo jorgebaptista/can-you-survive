@@ -53,6 +53,10 @@ void Engine::mapArt(gfx::RenderTarget& t, const Tilemap& grid, Point top, int si
     if (live) {
         for (auto f : session->fish) mark(f.cell, 3, gfx::Color(255,164,92));
         const Cell player = session->player.cell();
+        if (session->story() && !session->denOpen()) {
+            mark(player,5,gfx::Color(255,244,76));
+            return;
+        }
         // Anchor the pin at the den, keeping the roof clear of the player.
         auto overlaps = [&](Cell cell, float offset) {
             const Point d = Point(cell-world.spawns.player)*s;
@@ -107,7 +111,26 @@ void Engine::landscape(gfx::RenderTarget& t)
             }
         }
     }
-    home(t,center(world.spawns.player)+Point(-44,-40),14);
+    const auto den = center(world.spawns.player);
+    const auto goal = run.destination();
+    const bool guide = run.familyFed() || !run.fish.empty();
+    // Mark the exact tile, including when a fish or bear covers its centre.
+    auto mark = [&](Cell tile) {
+        const Point point = center(tile);
+        const gfx::Color accent = run.familyFed() ? Gold : gfx::Color(255,220,99);
+        for (int x : {-1,1}) for (int y : {-1,1}) {
+            const Point edge = point + Point(x*54.f,y*54.f);
+            box(t,edge.x-(x>0 ? 27 : 4),edge.y-4,31,9,Ink);
+            box(t,edge.x-4,edge.y-(y>0 ? 27 : 4),9,31,Ink);
+            box(t,edge.x-(x>0 ? 25 : 2),edge.y-2,27,5,accent);
+            box(t,edge.x-2,edge.y-(y>0 ? 25 : 2),5,27,accent);
+        }
+    };
+    if (run.choosingFish()) { for (const auto& f : run.fish) mark(f.cell); }
+    else if (guide) mark(goal);
+    const bool homeGoal = run.needsDen() && !run.atDen();
+    if (run.denOpen() || !run.story())
+        home(t,homeGoal ? den : den+Point(-40,-39),homeGoal ? 34.f : 17.f);
     Point trail = run.cub.position();
     if (run.landing()) {
         const float progress = 1.f - float(run.player.remaining)/run.player.duration;
@@ -188,7 +211,7 @@ void Engine::landscape(gfx::RenderTarget& t)
         t.draw(sprite);
     }
     auto bear = [&](const PolarBear& b, const Sheets& sheets) {
-        int frame = b.remaining ? run.ticks / 12 % 6 : 0;
+        int frame = b.remaining ? run.ticks / (b.duration / 4 + 1) % 6 : 0;
         gfx::Sprite sprite(sheets[b.direction], {64*frame,0,64,64});
         sprite.setPosition(b.position());
         sprite.setOrigin(32,32);

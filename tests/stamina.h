@@ -15,7 +15,7 @@ inline void staminaChecks()
             run.map.at(start) = run.map.at(end) = Terrain::Snow;
             run.map.at(water) = Terrain::Water;
             for (int i = 0; i < 2 * Hz; ++i) {
-                if (i == offset + Hz/2) {
+                if (i == offset + Run::StepTicks) {
                     CHECK(run.terrain() == Terrain::Water);
                     const int stamina = run.player.stamina;
                     run.pause();
@@ -23,10 +23,10 @@ inline void staminaChecks()
                     CHECK(run.ticks == i && run.player.stamina == stamina);
                     run.pause();
                 }
-                run.tick(i >= offset && i < offset + Hz ? direction : -1);
+                run.tick(i >= offset && i < offset + 2*Run::StepTicks ? direction : -1);
             }
             CHECK(run.player.cell() == end);
-            CHECK(run.player.stamina == 89); // 1.5 s on snow, 0.5 s in water
+            CHECK(run.player.stamina == 92); // 1.7 s on snow, 0.3 s in water
         }
     }
 

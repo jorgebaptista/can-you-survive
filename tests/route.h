@@ -40,7 +40,7 @@ inline int winterMove(Run& run, Strategy strategy)
 {
     if (run.player.stamina < 70 && run.player.fish) run.eat();
     if (run.player.remaining) return -1;
-    if (run.dark() && run.familyFed() && run.terrain() == Terrain::Snow) return HibernateAction;
+    if (run.dark() && run.familyFed() && run.shelter(run.player.cell())) return HibernateAction;
     if (strategy == Strategy::Stationary) return -1;
     const bool fishing = strategy == Strategy::Cautious;
     auto food = [=](Fish f){ return f.sea == fishing; };
@@ -53,8 +53,8 @@ inline int winterMove(Run& run, Strategy strategy)
     }
     if (run.familyFed()) {
         if (!fishing && run.targetIndex() >= 0) run.attack();
-        if (run.terrain() == Terrain::Snow) return -1;
-        return routeStep(run, strategy, [&](Cell p){ return run.map.at(p) == Terrain::Snow; });
+        if (run.shelter(run.player.cell())) return -1;
+        return routeStep(run, strategy, [&](Cell p){ return run.shelter(p); });
     }
     // Wait for the next catch on solid ground so the cub can rest.
     if (fishing && run.terrain() == Terrain::Water)
@@ -80,7 +80,7 @@ inline int nextMove(Run& run, Strategy strategy = Strategy::Fish)
     if (run.player.stamina < 70 && run.player.fish) run.eat();
     int move = -1;
     if (!run.player.remaining) {
-        if (run.dark() && run.familyFed() && run.terrain() == Terrain::Snow) {
+        if (run.dark() && run.familyFed() && run.shelter(run.player.cell())) {
             return HibernateAction;
         }
         Cell here = run.player.cell(), goal = run.nearestSnow();

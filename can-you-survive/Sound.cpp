@@ -46,10 +46,10 @@ Clip effect(float hz, float sweep, float noise, float volume = 34)
 void Engine::sound(Cue cue)
 {
 #if defined(_WIN32) || defined(__EMSCRIPTEN__)
-    static const std::array<Clip,7> clips{
+    static const std::array<Clip,9> clips{
         effect(510,1400,.2f), effect(105,-190,1.8f), effect(350,-420,.1f),
         effect(170,-230,.1f), effect(230,520,.5f), effect(680,-860,.06f),
-        effect(820,-1150,.09f,16)
+        effect(820,-1150,.09f,16), effect(310,-410,.35f), effect(670,1700,.04f)
     };
     if (cue == Cue::None) return;
     const auto& clip = clips.at(int(cue)-1);

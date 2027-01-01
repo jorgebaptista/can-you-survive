@@ -35,9 +35,9 @@ struct Browser {
     }
     void pointer(double x, double y, bool click) {
         if (engine.page == Engine::Page::Menu) {
-            if (x < 1150 || x > 1730) return;
-            for (int i = 0; i < 5; ++i) {
-                if (std::abs(y - (371 + i * 87)) > 38) continue;
+            if (x < 1080 || x > 1800) return;
+            for (int i = 0; i < Engine::MenuItems; ++i) {
+                if (std::abs(y - (Engine::MenuFirst + i * Engine::MenuStep)) > 38) continue;
                 dirty = dirty || engine.selection != i || click;
                 engine.selection = i;
                 if (click) engine.menuChoice(i);

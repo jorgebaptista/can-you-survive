@@ -110,12 +110,18 @@ void Engine::open()
 
 void Engine::reset()
 {
-    session.emplace(world, std::random_device{}());
+    session.emplace(world, std::random_device{}(), mode);
     winterStart.emplace(*session);
     snuggle = 0;
     elapsed = epilogueTime = 0;
     page = Page::Game;
     clearInput();
+}
+
+void Engine::requestSleep()
+{
+    if (session->canRest()) resting = true;
+    else sleepForWinter();
 }
 
 // Capture the whole start state, including the RNG, before the next input.
@@ -146,20 +152,24 @@ void Engine::tick()
 {
     if (page != Page::Game || !focused || session->phase != Phase::Playing) return;
     int dir = queued;
-    if (dir < 0) {
+    if (dir < 0 && !resting && !pendingSleep) {
+        // The newest held direction wins while fingers overlap during a turn.
         using K = gfx::Keyboard;
-        if (held[K::W] || held[K::Up]) dir = 0;
-        else if (held[K::S] || held[K::Down]) dir = 1;
-        else if (held[K::A] || held[K::Left]) dir = 2;
-        else if (held[K::D] || held[K::Right]) dir = 3;
+        const unsigned order[] = {std::max(held[K::W],held[K::Up]), std::max(held[K::S],held[K::Down]),
+                                  std::max(held[K::A],held[K::Left]), std::max(held[K::D],held[K::Right])};
+        for (int d = 0; d < 4; ++d)
+            if (order[d] && (dir < 0 || order[d] > order[dir])) dir = d;
     }
     if (!session->player.remaining) queued = -1;
     if (dir >= 0 && !session->player.remaining) resting = pendingSleep = false;
     snuggle = std::clamp(snuggle + (resting ? .055f : -.075f), 0.f, 1.f);
-    // Run each tick, including stamina, melts and enemy warnings. Holding Q
-    // through sunset must never automatically spend the meal and end a year.
+    // Resolve each accelerated tick so danger can interrupt a single hold.
     for (int step = 0; step < 6; ++step) {
         session->tick(dir);
+        if (resting && session->phase == Phase::Playing && session->dark() && session->targetIndex() < 0) {
+            sleepForWinter();
+            return;
+        }
         if (!resting || !session->canRest()) {
             resting = false;
             break;
@@ -167,7 +177,7 @@ void Engine::tick()
     }
     if (pendingSleep && !session->player.remaining) {
         pendingSleep = false;
-        sleepForWinter();
+        requestSleep();
     }
 }
 

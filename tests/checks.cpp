@@ -52,9 +52,9 @@ void scenarios()
     game.tick(0);
     game.pause();
     for (int i = 0; i < 120; ++i) game.tick();
-    CHECK(game.ticks == 3 && game.player.remaining == 29);
+    CHECK(game.ticks == 3 && game.player.remaining == Run::StepTicks - 1);
     game.pause();
-    for (int i = 0; i < 29; ++i) game.tick();
+    for (int i = 0; i < Run::StepTicks - 1; ++i) game.tick();
     CHECK(game.player.cell() == Cell(29,28));
     game.hibernate();
     CHECK(game.year == 1);
@@ -200,7 +200,7 @@ void openingRoutes(const World& world)
         }
         run.fish.push_back({{2,2},false});
         int calls = 0;
-        for (int i = 0; i < (dir == 0 ? 3 : 4)*Hz/2; ++i) {
+        for (int i = 0; i < (dir == 0 ? 3 : 4)*Run::StepTicks; ++i) {
             run.cue = Cue::None;
             run.tick(dir);
             if (run.cue == Cue::Cub) ++calls;
@@ -214,7 +214,7 @@ void openingRoutes(const World& world)
     Run low(world, 1);
     low.enemies.clear();
     low.cubFed = true;
-    low.player.fish = 1;
+    low.player.meals = 1;
     low.player.stamina = 0;
     low.player.health = 10;
     low.ticks = Run::Dusk - 5*Hz;
@@ -237,27 +237,27 @@ void familyMeals(const World& world)
     const Cell water = home + Directions[3];
     run.map.at(water) = Terrain::Water;
     run.fish.push_back({water, true});
-    for (int i = 0; i < Hz/2; ++i) run.tick(3);
+    for (int i = 0; i < Run::StepTicks; ++i) run.tick(3);
     CHECK(run.fish.empty() && run.cubFed && !run.player.fed() && !run.familyFed());
     CHECK(run.player.caught == 1 && run.player.xp == Player::FishXP);
     CHECK(run.player.meals == 0 && run.player.fish == 0 && run.player.stamina < 50);
 
-    for (int i = 0; i < Hz/2; ++i) run.tick(2);
+    for (int i = 0; i < Run::StepTicks; ++i) run.tick(2);
     CHECK(run.player.cell() == home && !run.canRest());
     run.fish.push_back({water, true});
-    for (int i = 0; i < Hz/2; ++i) run.tick(3);
+    for (int i = 0; i < Run::StepTicks; ++i) run.tick(3);
     CHECK(run.familyFed() && run.player.caught == 2 && run.player.fish == 1);
     CHECK(run.player.meals == 0 && run.player.xp == Player::FishXP);
     run.eat();
     CHECK(run.player.meals == 1 && run.player.fish == 0 && run.player.xp == 2 * Player::FishXP);
-    for (int i = 0; i < Hz/2; ++i) run.tick(2);
+    for (int i = 0; i < Run::StepTicks; ++i) run.tick(2);
     CHECK(run.canRest() && run.cub.cell() == home);
     // A thaw while waiting must not leave the cub floating behind.
     run.map.at(water) = Terrain::Snow;
-    for (int i = 0; i < Hz/2; ++i) run.tick(3);
+    for (int i = 0; i < Run::StepTicks; ++i) run.tick(3);
     CHECK(run.cub.cell() == home);
     run.map.at(home) = Terrain::Water;
-    for (int i = 0; i <= Hz/2; ++i) run.tick();
+    for (int i = 0; i <= Run::StepTicks; ++i) run.tick();
     CHECK(run.cub.cell() == run.player.cell() && !run.cub.remaining);
     run.ticks = Run::Dusk;
     run.hibernate();
@@ -275,32 +275,32 @@ void swimmingTurns(const World& world)
         const Cell from = run.player.cell();
         const Cell behind = run.cub.cell();
         run.map.at(from + Directions[direction]) = Terrain::Water;
-        for (int i = 0; i < Hz/2; ++i) {
+        for (int i = 0; i < Run::StepTicks; ++i) {
             run.tick(direction);
-            CHECK(run.carrying() == (run.ticks > Hz));
+            CHECK(run.carrying() == (run.ticks > 2*Run::StepTicks));
             CHECK(run.cub.target == from);
             if (behind != from) {
                 CHECK(run.cub.remaining == run.player.remaining);
                 CHECK(run.cub.duration == run.player.duration);
                 if (run.cub.remaining) CHECK(run.cub.origin == behind);
             }
-            if (run.ticks == Hz || run.ticks == Hz + 1) {
+            if (run.ticks == 2*Run::StepTicks || run.ticks == 2*Run::StepTicks + 1) {
                 const int ticks = run.ticks, stamina = run.player.stamina;
                 const auto position = run.cub.position();
                 run.pause();
                 for (int j = 0; j < Hz; ++j) run.tick(3);
                 CHECK(run.ticks == ticks && run.player.stamina == stamina);
-                CHECK(run.cub.position() == position && run.carrying() == (ticks > Hz));
+                CHECK(run.cub.position() == position && run.carrying() == (ticks > 2*Run::StepTicks));
                 run.pause();
             }
         }
         CHECK(run.player.cell() == from + Directions[direction] && run.cub.cell() == from);
-        if (run.ticks == Hz) CHECK(run.player.stamina == 100 - 16);
+        if (run.ticks == 2*Run::StepTicks) CHECK(run.player.stamina == 91);
     }
-    CHECK(run.player.stamina == 100 - 16 - 24);
+    CHECK(run.player.stamina == 76);
     CHECK(run.carryBlend() == 1.f);
     run.map.at(run.player.cell() + Directions[3]) = Terrain::Snow;
-    for (int i = 0; i < Hz/2; ++i) run.tick(3);
+    for (int i = 0; i < Run::StepTicks; ++i) run.tick(3);
     CHECK(!run.carrying() && run.carryBlend() == 0.f && run.cub.cell() == run.player.cell());
 
     for (Terrain land : {Terrain::Ice, Terrain::Snow}) {
@@ -308,7 +308,7 @@ void swimmingTurns(const World& world)
         run.tick();
         CHECK(!run.carrying());
         run.map.at(run.player.cell()) = Terrain::Water;
-        for (int i = 0; i < Hz; ++i) {
+        for (int i = 0; i < 2*Run::StepTicks; ++i) {
             run.tick();
             CHECK(!run.carrying());
         }
@@ -330,7 +330,7 @@ void droppedMeal(const World& world)
     CHECK(run.player.fights == 1 && !run.cubFed && !run.player.fed());
     CHECK(run.fish.size() == 1 && !run.fish.front().sea && run.fish.front().cell == drop);
     const int xp = run.player.xp;
-    for (int i = 0; i < Hz / 2; ++i) run.tick(nextMove(run, Strategy::Hunter));
+    for (int i = 0; i < Run::StepTicks; ++i) run.tick(nextMove(run, Strategy::Hunter));
     CHECK(run.player.cell() == drop && run.fish.empty());
     CHECK(run.cubFed && !run.familyFed() && run.player.xp == xp);
     CHECK(run.player.meals == 0 && run.player.stamina <= 48);
@@ -342,10 +342,59 @@ void droppedMeal(const World& world)
     CHECK(run.player.fish == 0 && run.player.caught == 0);
 }
 
+void storyRoute(const World& world)
+{
+    Run run(world, 7, Mode::Story);
+    const auto home = run.player.cell();
+    auto walk = [&](int dir, int count) {
+        for (int i = 0; i < count*Run::StepTicks; ++i) run.tick(dir);
+    };
+    CHECK(run.needsDen() && run.enemies.empty() && run.fish.size() == 2);
+    CHECK(run.destination() == home + Directions[3]*3 && run.swimCost() == 10);
+    walk(3,3);
+    CHECK(run.cubFed && !run.familyFed() && run.cue == Cue::Catch);
+    walk(2,6);
+    walk(1,1);
+    CHECK(run.familyFed() && run.player.fish == 1 && run.cue == Cue::Store);
+    CHECK(run.destination() == home);
+    Run hungry = run;
+    hungry.player.stamina = Run::AutoEat;
+    hungry.tick();
+    CHECK(hungry.player.fish == 0 && hungry.familyFed() && hungry.player.stamina > Run::AutoEat);
+    CHECK(hungry.mealNotice.find("Auto-eat") == 0 && hungry.cue == Cue::Eat);
+    walk(0,1);
+    CHECK(run.terrain() == Terrain::Snow && !run.canRest());
+    run.ticks = Run::Dusk;
+    run.hibernate();
+    CHECK(run.phase == Phase::Playing);
+    walk(3,3);
+    CHECK(run.atDen() && run.player.fish == 1);
+    run.hibernate();
+    CHECK(run.phase == Phase::Waking && run.year == 5 && run.previousYear() == 1);
+    CHECK(run.enemies.size() == 2 && run.map.at(home) == Terrain::Ice && !run.familyFed());
+    CHECK(run.wintersHome == 1 && run.shelter(run.player.cell()));
+    run.pause();
+    run.tick();
+    CHECK(run.fish.size() == 2);
+    for (int year : {5,10}) {
+        run.cubFed = true;
+        run.player.fish = 1;
+        run.ticks = Run::Dusk;
+        run.hibernate();
+        if (year == 5) {
+            CHECK(run.phase == Phase::Waking && run.year == 10 && run.previousYear() == 5);
+            CHECK(run.enemies.size() == 3 && run.map.at(home) == Terrain::Water);
+            run.pause();
+        }
+    }
+    CHECK(run.phase == Phase::Survived);
+}
+
 int main() try {
     grids();
     scenarios();
     World world;
+    storyRoute(world);
     openingRoutes(world);
     familyMeals(world);
     swimmingTurns(world);

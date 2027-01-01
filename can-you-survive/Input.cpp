@@ -6,20 +6,22 @@ void Engine::clearInput()
 {
     queued = -1;
     resting = pendingSleep = false;
-    held.fill(false);
+    held.fill(0);
+    pressOrder = 0;
 }
 
 void Engine::menuChoice(int choice)
 {
     switch (choice) {
-    case 0: page = Page::Intro; break;
-    case 1: page = Page::Story; break;
+    case 0: mode = Mode::Story; page = Page::Intro; break;
+    case 1: mode = Mode::Survival; page = Page::Intro; break;
     case 2: page = Page::Help; break;
-    case 3: page = Page::Credits; break;
+    case 3: page = Page::Story; break;
+    case 4: page = Page::Credits; break;
 #ifdef __EMSCRIPTEN__
-    case 4: toggleScreen(); break;
+    case 5: toggleScreen(); break;
 #else
-    case 4: window.close(); break;
+    case 5: window.close(); break;
 #endif
     }
 }
@@ -33,9 +35,9 @@ void Engine::key(K::Key code)
 #endif
     if (code == K::M) { muted = !muted; return; }
     if (page == Page::Menu) {
-        if (code == K::Up || code == K::W) selection = (selection+4) % 5;
-        if (code == K::Down || code == K::S) selection = (selection+1) % 5;
-        if (code >= K::Num1 && code <= K::Num5) menuChoice(code - K::Num1);
+        if (code == K::Up || code == K::W) selection = (selection+MenuItems-1) % MenuItems;
+        if (code == K::Down || code == K::S) selection = (selection+1) % MenuItems;
+        if (code >= K::Num1 && code <= K::Num6) menuChoice(code - K::Num1);
         else if (code == K::Enter) menuChoice(selection);
         return;
     }
@@ -72,7 +74,7 @@ void Engine::key(K::Key code)
     }
     if (code == K::Space || code == K::Escape) {
         clearInput();
-        held[code] = true;
+        held[code] = ++pressOrder;
         run.pause();
         return;
     }
@@ -88,16 +90,9 @@ void Engine::key(K::Key code)
     if (code == K::R) run.attack();
     if (code == K::E) run.eat();
     if (code == K::Q) {
-        if (run.canRest()) {
-            resting = true;
-            return;
-        }
-        if (run.dark() && run.player.remaining && run.map.at(run.player.target) == Terrain::Snow) {
-            pendingSleep = true;
-            queued = -1;
-            return;
-        }
-        sleepForWinter();
+        queued = -1;
+        if (run.player.remaining && run.shelter(run.player.target)) pendingSleep = true;
+        else requestSleep();
     }
 }
 
@@ -114,10 +109,13 @@ void Engine::button(K::Key code, bool down)
 {
     if (code < 0 || code >= K::KeyCount) return;
     if (!down) {
-        if (code == K::Q) resting = false;
+        if (code == K::Q) {
+            resting = false;
+            if (session && !session->dark()) pendingSleep = false;
+        }
         held[code] = false;
     } else if (focused && !held[code]) {
-        held[code] = true;
+        held[code] = ++pressOrder;
         key(code);
     }
 }

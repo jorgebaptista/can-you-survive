@@ -11,10 +11,40 @@ World::World()
     }
 }
 
-Run::Run(const World& data, unsigned seed)
-    : player(data.spawns.player), cub(data.spawns.player), map(data.winters.front()), world(data), random(seed)
+Run::Run(const World& data, unsigned seed, Mode selected)
+    : mode(selected), player(data.spawns.player), cub(data.spawns.player), map(data.winters.front()), world(data), random(seed)
 {
     beginYear(player.cell());
+}
+
+int Run::swimCost() const
+{
+    return story() ? (carrying() ? 14 : 10) : (carrying() ? Player::CarryCost : Player::SwimCost);
+}
+
+bool Run::shelter(Cell p) const
+{
+    return map.at(p) == Terrain::Snow && (!needsDen() || p == world.spawns.player);
+}
+
+Cell Run::destination() const
+{
+    if (familyFed()) return needsDen() ? world.spawns.player : nearestSnow();
+    const auto here = player.cell();
+    auto cost = [here](Cell p){ return std::abs(p.x-here.x) + std::abs(p.y-here.y); };
+    if (fish.empty()) return here;
+    return std::min_element(fish.begin(),fish.end(),[&](Fish a, Fish b){
+        return cost(a.cell) < cost(b.cell);
+    })->cell;
+}
+
+void Run::meal(const std::string& text, Cue sound, const std::string& popup)
+{
+    mealNotice = text;
+    mealPopup = popup;
+    mealTicks = MealTime;
+    notice.clear();
+    cue = sound;
 }
 
 void Run::tell(const std::string& text, Cue sound)
@@ -47,6 +77,9 @@ void Run::beginYear(Cell home)
     returns.clear();
     ticks = attackWait = eatWait = dangerWait = noticeTime = 0;
     notice.clear();
+    mealNotice.clear();
+    mealPopup.clear();
+    mealTicks = 0;
     enemies.clear();
     fish.clear();
     player.origin = player.target = home;
@@ -58,7 +91,19 @@ void Run::beginYear(Cell home)
     cubFedAt = -1;
     swimTicks = liftTicks = callWait = 0;
     pairedCatch = false;
+    if (needsDen()) {
+        // Two visible catches teach the full loop before any rivals arrive.
+        for (Cell offset : {Cell{3,0}, Cell{-3,1}}) {
+            Cell p = player.cell() + offset;
+            if (p.x < 0 || p.x >= Tilemap::Side) p.x = player.cell().x - offset.x;
+            if (p.y >= Tilemap::Side) p.y = player.cell().y - offset.y;
+            map.at(p) = Terrain::Water;
+            fish.push_back({p,true});
+        }
+        return;
+    }
     for (Cell p : world.spawns.enemies) {
+        if (story() && int(enemies.size()) >= chapter()) break;
         if (year == 1 && vacant(p) && map.at(p) != Terrain::Water) enemies.emplace_back(p, year);
         else spawnEnemy();
     }
@@ -80,20 +125,20 @@ bool Run::safeUntilDusk() const
 bool Run::canRest() const
 {
     return phase == Phase::Playing && !dark() && familyFed() && !player.remaining &&
-           terrain() == Terrain::Snow && safeUntilDusk() && targetIndex() < 0;
+           shelter(player.cell()) && safeUntilDusk() && targetIndex() < 0;
 }
 
 bool Run::shelterWillMelt() const
 {
     return year < Years && terrain() == Terrain::Snow &&
-           world.winters.at(year).at(player.cell()) != Terrain::Snow;
+           world.winters.at(nextYear()-1).at(player.cell()) != Terrain::Snow;
 }
 
 std::string Run::winterHint() const
 {
     if (!dark()) return "Night in " + std::to_string((Dusk - ticks + Hz - 1) / Hz) + "s";
     if (!familyFed()) return cubFed ? "Find your meal" : "Find two meals";
-    if (terrain() != Terrain::Snow) return "Find white snow";
+    if (!shelter(player.cell())) return needsDen() ? "Go home" : "Find white snow";
     if (player.remaining) return "Stop on white snow";
     return "Q   Hibernate";
 }
@@ -101,9 +146,10 @@ std::string Run::winterHint() const
 void Run::hibernate()
 {
     if (phase != Phase::Playing) return;
-    if (!dark() || !familyFed() || player.remaining || terrain() != Terrain::Snow) {
+    if (!dark() || !familyFed() || player.remaining || !shelter(player.cell())) {
         if (dark()) tell(winterHint(), Cue::Blocked);
         else if (!familyFed()) tell(cubFed ? "Find one more meal" : "Find food for two", Cue::Blocked);
+        else if (needsDen() && !atDen()) tell("Go to the gold house", Cue::Blocked);
         else if (player.remaining || terrain() != Terrain::Snow) tell("Rest on white snow", Cue::Blocked);
         else if (targetIndex() >= 0) tell("A rival is too close", Cue::Blocked);
         else tell("Too tired to rest safely", Cue::Blocked);
@@ -113,7 +159,7 @@ void Run::hibernate()
     player.hibernate();
     if (year == Years) { phase = Phase::Survived; cue = Cue::None; return; }
     cue = Cue::Winter;
-    ++year;
+    year = nextYear();
     map = world.winters.at(year-1);
     beginYear(player.cell());
     phase = Phase::Waking;
@@ -121,10 +167,35 @@ void Run::hibernate()
 
 void Run::eat()
 {
+    eatFish(false);
+}
+
+void Run::eatFish(bool automatic)
+{
     if (phase != Phase::Playing || eatWait) return;
-    if (!player.eat()) { tell("No fish stored", Cue::Blocked); return; }
+    if (!player.fish) {
+        if (!automatic) meal(player.meals ? "Already fed. No fish left." :
+            cubFed ? "Your cub ate first. Catch your fish." : "Catch a fish for your cub first.", Cue::Blocked);
+        return;
+    }
+    const int stamina = player.stamina;
+    const int health = player.health;
+    if (!automatic && stamina == player.maxStamina && health == player.maxHealth) {
+        meal("Stamina full. Fish kept for winter.", Cue::Store);
+        return;
+    }
+    player.eat();
     eatWait = Hz / 2;
-    tell("A meal for winter", Cue::Catch);
+    showGain(automatic ? "Auto-eat" : "You ate", stamina, health);
+}
+
+void Run::showGain(std::string result, int stamina, int health)
+{
+    if (player.stamina > stamina) result += "   +" + std::to_string(player.stamina-stamina) + " stamina";
+    if (player.health > health) result += "   +" + std::to_string(player.health-health) + " health";
+    const auto popup = player.stamina > stamina ? "+" + std::to_string(player.stamina-stamina) + " stamina" :
+                       player.health > health ? "+" + std::to_string(player.health-health) + " health" : "Fed";
+    meal(result, Cue::Eat, popup);
 }
 
 bool Run::vacant(Cell p) const
@@ -231,7 +302,7 @@ bool Run::offerCrossing()
         return vacant(p) && p != world.spawns.player &&
                std::none_of(fish.begin(),fish.end(),[p](Fish f){ return f.cell == p; });
     };
-    const char* names[] = {"north","south","west","east"};
+    const char* names[] = {"up","down","left","right"};
     for (int i = 0; i < 4; ++i) {
         const Cell near = Directions[i];
         auto channel = [&](int steps) { return start + near * steps; };
@@ -248,7 +319,7 @@ bool Run::offerCrossing()
                     map.at(p) = Terrain::Water;
                     fish.push_back({channel(3), true, true});
                     fish.push_back({p, true, true});
-                    tell(std::string("Pick one   /   Swim ") + names[i] + " or walk " + names[j], Cue::None);
+                    tell(std::string("Swim ") + names[i] + " or walk " + names[j], Cue::None);
                     noticeTime = 3 * Hz;
                     return true;
                 }
@@ -261,6 +332,7 @@ bool Run::offerCrossing()
 
 void Run::updateTerrain()
 {
+    if (needsDen()) return;
     // Melt uniformly. Also keep a fishing hole within a short walk when possible.
     if (ticks % 24 == 0) {
         auto ice = map.matching(Terrain::Ice);
@@ -292,13 +364,15 @@ void Run::updateFood()
         [here](Fish f){ return f.shoal && f.cell == here; });
     fish.erase(std::remove_if(fish.begin(), fish.end(), [&](Fish f) {
         if (here != f.cell) return scatter && f.shoal;
+        const int stamina = player.stamina, health = player.health;
         f.collect(player, !cubFed);
         if (!cubFed) {
             cubFed = true;
             cubFedAt = ticks;
-            tell("Cub fed   /   Find your meal", Cue::Catch);
+            meal("Your cub ate the first meal", Cue::Catch, "Cub fed!");
         } else {
-            tell(f.sea ? "Fish stored   /   E to eat" : "Meal eaten", Cue::Catch);
+            if (f.sea) meal("+1 fish stored   /   Your meal is ready", Cue::Store, "+1 fish");
+            else showGain("You ate the rival's meal", stamina, health);
         }
         return true;
     }), fish.end());
@@ -315,18 +389,22 @@ void Run::tick(int direction)
     if (phase != Phase::Playing) return;
     ++ticks;
     if (noticeTime && --noticeTime == 0) notice.clear();
+    if (mealTicks && --mealTicks == 0) {
+        mealNotice.clear();
+        mealPopup.clear();
+    }
     if (attackWait) --attackWait;
     if (eatWait) --eatWait;
     if (dangerWait) --dangerWait;
     if (callWait) --callWait;
-    if (ticks == 1 && year % 3 == 0) pairedCatch = offerCrossing();
+    if (ticks == 1 && (story() ? year == 5 : year % 3 == 0)) pairedCatch = offerCrossing();
     auto follow = [&] {
         for (int d = 0; d < 4; ++d)
-            if (cub.origin + Directions[d] == player.origin) cub.step(d, Hz/2);
+            if (cub.origin + Directions[d] == player.origin) cub.step(d, StepTicks);
     };
     if (direction >= 0 && direction < 4 && !player.remaining && vacant(player.origin + Directions[direction])) {
         // Follow the last completed step, including corners and reversals.
-        player.step(direction, Hz/2);
+        player.step(direction, StepTicks);
         if (!callWait && terrain() != Terrain::Water && map.at(player.target) == Terrain::Water) {
             if (cue == Cue::None) cue = Cue::Cub;
             callWait = 5 * Hz;
@@ -347,7 +425,8 @@ void Run::tick(int direction)
     updateFood();
     swimTicks = terrain() == Terrain::Water ? swimTicks + 1 : 0;
     liftTicks = std::clamp(liftTicks + (carrying() ? 1 : -1), 0, LiftTime);
-    player.drain(terrain(), carrying());
+    if (player.fish && player.stamina <= AutoEat) eatFish(true);
+    player.drain(terrain(), swimCost());
     if (!returns.empty() && ticks >= returns.front()) {
         spawnEnemy();
         returns.erase(returns.begin());

@@ -67,7 +67,7 @@ async function check(browser) {
   await ready(game);
   const step = (count = 1) => game.evaluate(n => window.step(n), count);
   const press = async key => { await page.keyboard.press(key); return step(); };
-  assert.match(await step(), /Ten winters/);
+  assert.match(await step(), /Two bears/);
   await game.locator("#game").focus();
   const help = await press("3");
   assert.match(help, /How to play/);
@@ -76,20 +76,20 @@ async function check(browser) {
   }
   assert.match(help, /Your cub eats first/);
   assert.match(help, /Hold/);
-  assert.match(help, /Tap/);
-  assert.equal(help.split("\n").filter(label => label === "Q").length, 2);
+  assert.match(help, /automatically at 25/);
+  assert.equal(help.split("\n").filter(label => label === "Q").length, 1);
   await game.locator("#game").click({ position: { x: 650, y: 470 } });
   assert.match(await step(), /Unmute/);
   await press("m");
   assert.match(await press("Escape"), /Fullscreen/);
   assert.match(await press("m"), /Sound off/);
   assert.match(await press("m"), /Sound on/);
-  await game.locator("#game").click({ position: { x: 700, y: 185 } });
+  await game.locator("#game").click({ position: { x: 700, y: 159 } });
   assert.match(await step(), /Your first winter/);
   await game.locator("#game").click({ position: { x: 420, y: 420 } });
   const start = await step();
-  assert.match(start, /Year 1 \/ 10/);
-  assert.match(start, /Need two meals/);
+  assert.match(start, /Chapter 1 \/ 3/);
+  assert.match(start, /Feed your cub/);
   const beside = await game.evaluate(() => window.cubX);
   assert.ok(Number.isFinite(beside), "Missing cub beside adult");
   for (const key of ["d", "s", "w", "a"]) {
@@ -117,13 +117,45 @@ async function check(browser) {
   assert.doesNotMatch(await press("Space"), /Paused/);
   const loss = await step(1100);
   assert.match(loss, /first winter together ended early/);
-  assert.match(loss, /Retry winter/);
+  assert.match(loss, /Retry chapter/);
   assert.match(loss, /Start over/);
   assert.equal(await press("r"), loss);
-  assert.match(await press("Enter"), /Year 1 \/ 10/);
-  assert.match(await step(1100), /Retry winter/);
+  assert.match(await press("Enter"), /Chapter 1 \/ 3/);
+  assert.match(await step(1100), /Retry chapter/);
   await game.locator("#game").click({ position: { x: 530, y: 496 } });
-  assert.match(await step(), /Year 1 \/ 10/);
+  assert.match(await step(), /Chapter 1 \/ 3/);
+  const walk = async (key, tiles) => {
+    await page.keyboard.down(key);
+    const text = await step(tiles * 3);
+    await page.keyboard.up(key);
+    return text;
+  };
+  assert.match(await press("e"), /Catch a fish for your cub first/);
+  const cub = await walk("d", 3);
+  assert.match(cub, /Cub\nFed\nYou\nHungry\nStored +0/);
+  assert.match(cub, /Your cub ate the first meal/);
+  assert.match(cub, /Cub fed!/);
+  await walk("a", 6);
+  const stored = await walk("s", 1);
+  assert.match(stored, /Cub\nFed\nYou\nReady\nStored +1/);
+  assert.match(stored, /Return to the gold house/);
+  assert.match(stored, /\+1 fish stored/);
+  assert.match(stored, /^\+1 fish$/m);
+  const eaten = await press("e");
+  assert.match(eaten, /Cub\nFed\nYou\nFed\nStored +0/);
+  assert.match(eaten, /You ate +\+\d+ stamina/);
+  await walk("w", 1);
+  assert.match(await press("q"), /Return to the gold house/);
+  assert.match(await walk("d", 3), /Hold Q to hibernate/);
+  await page.keyboard.down("q");
+  assert.match(await step(2), /Keep holding Q/);
+  assert.match(await step(55), /The Melt/);
+  await page.keyboard.up("q");
+  assert.match(await press("Space"), /Choose one fish/);
+  await press("Space");
+  await press("Escape");
+  assert.match(await press("2"), /Ten winters/);
+  assert.match(await press("Enter"), /Year 1 \/ 10/);
   assert.deepEqual(errors, []);
 
   if (process.argv[3]) {
@@ -141,7 +173,7 @@ async function check(browser) {
   await page.waitForSelector("#reload", { timeout: 8000 });
   assert.match(await page.textContent("#message"), /reload/i);
   assert.deepEqual(errors, []);
-  console.log("Browser startup, focus, controls, loss, retry and missing-asset recovery passed.");
+  console.log("Browser startup, focus, controls, food, shelter, both modes, loss, retry and missing-asset recovery passed.");
 }
 
 (async () => {
