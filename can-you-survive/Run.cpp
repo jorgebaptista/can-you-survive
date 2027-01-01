@@ -35,7 +35,7 @@ Cell Run::destination() const
 
 Cell Run::survivalDestination() const
 {
-    if (familyFed()) return nearestSnow();
+    if (familyFed() && !needsExtraFish()) return nearestSnow();
     const auto here = player.cell();
     auto cost = [here](Cell p){ return std::abs(p.x-here.x) + std::abs(p.y-here.y); };
     if (fish.empty()) return here;
@@ -52,12 +52,12 @@ Cell Run::guideStep() const
 Run::Guide Run::guide() const
 {
     const Cell here = player.cell();
-    const bool fed = familyFed();
-    if (!fed && fish.empty()) return {here, here};
+    const bool seekShelter = familyFed() && !needsExtraFish();
+    if (!seekShelter && fish.empty()) return {here, here};
     const Cell fixed = story() ? here : survivalDestination();
     auto goal = [&](Cell p) {
         if (!story()) return p == fixed;
-        if (fed) return shelter(p);
+        if (seekShelter) return shelter(p);
         return std::any_of(fish.begin(), fish.end(), [p](Fish f){ return f.cell == p; });
     };
     // Breadth first, visiting dry steps before swims at equal distance.

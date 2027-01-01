@@ -221,11 +221,14 @@ async function check(browser) {
   assert.match(await press("Space"), /Level .*XP .*[\s\S]*E +Eat/);
   assert.match(await click(695, 346), /Two bears/);
 
-  // Follow the marked fish and cub using real key events, one step per tile.
-  const chapter = async route => {
-    for (const key of route) {
-      await page.keyboard.press(key);
-      await step(3);
+  // Follow the marked fish and cub. Numbers wait for the next fish in 100 ms frames.
+  const chapter = async (...route) => {
+    for (const part of route) {
+      if (typeof part === "number") await step(part);
+      else for (const key of part) {
+        await page.keyboard.press(key);
+        await step(3);
+      }
     }
     await page.keyboard.down("q");
     const result = await step(54);
@@ -241,14 +244,20 @@ async function check(browser) {
   assert.match(await click(741, 395), /Two bears/); // End of "Leave run".
   await firstWinter();
   assert.match(await click(520, 395), /Choose one fish/);
-  assert.match(await chapter("ddddassssss"), /What's Left/);
+  assert.match(await chapter("dddd", 39, "assssss"), /What's Left/);
   await press("Space");
-  assert.match(await chapter("dddddsssssaawwddaa"), /Enter to skip/);
+  assert.match(await chapter(21, "dddddsssssaaww", 18, "ddaa"), /Enter to skip/);
   await page.click("button");
   assert.match(await step(120), /Enter to skip/);
   assert.match(await click(400, 200), /Enter to skip/); // Refocus without skipping.
   assert.match(await press("Enter"), /You both survived/);
   assert.match(await click(248, 496), /Chapter 1 \/ 3/); // Start of "Enter".
+  await press("d");
+  await press("Space");
+  const steps = () => game.evaluate(() => window.sounds.filter(s => s.seconds === .5).length);
+  const beforeResume = await steps();
+  await press("Space");
+  assert.equal(await steps(), beforeResume + 1, "Missing first footstep after resume");
   assert.deepEqual(errors, []);
 
   if (process.argv[3]) {

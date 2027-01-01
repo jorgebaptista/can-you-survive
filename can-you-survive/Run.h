@@ -73,6 +73,10 @@ public:
     Cell springSnow() const { return year < Years ? nearestSnow(world.winters.at(nextYear()-1)) : nearestSnow(); }
     bool canRest() const;
     bool safeUntilDusk() const;
+    // Both meals count, but reaching nightfall still requires another catch.
+    bool needsExtraFish() const {
+        return familyFed() && !player.fish && !safeUntilDusk() && !fish.empty();
+    }
     bool denOpen() const { return map.at(world.spawns.player) == Terrain::Snow; }
     bool atDen() const { return player.cell() == world.spawns.player; }
     bool shelterWillMelt() const;

@@ -206,7 +206,7 @@ void Engine::landscape(gfx::RenderTarget& t)
     cub.setScale(scale,scale);
     const Point pose = feet - Point(0,lift);
     Point at = pose + (back-pose)*ride;
-    const bool swimming = run.cubLeads() && guide.active &&
+    const bool swimming = ride == 0 && run.cubLeads() && guide.active &&
                           run.map.at(nearestCell(guide.position)) == Terrain::Water;
     if (swimming) {
         cub.setTextureRect({64*cubFrame,0,64,47});

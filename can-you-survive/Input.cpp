@@ -79,6 +79,8 @@ void Engine::key(K::Key code)
         clearInput();
         held[code] = ++pressOrder;
         run.pause();
+        // A resumed step can land before the next frame's audio update.
+        syncAudio();
         return;
     }
     if (run.phase != Phase::Playing) return;

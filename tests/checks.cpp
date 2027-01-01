@@ -219,8 +219,22 @@ void openingRoutes(const World& world)
     low.player.health = 10;
     low.ticks = Run::Dusk - 5*Hz;
     CHECK(!low.canRest());
+    const auto home = low.player.cell();
+    const auto extra = home + Directions[3];
+    low.fish.push_back({extra,true});
+    CHECK(low.destination() == extra);
+    low.player.fish = 1;
+    CHECK(low.destination() == home);
+    low.player.fish = 0;
+    Run story(world, 1, Mode::Story);
+    story.cubFed = true;
+    story.player.meals = 1;
+    story.player.stamina = 0;
+    story.player.health = 10;
+    CHECK(story.destination() == story.fish.front().cell);
     ++low.player.health;
     CHECK(low.canRest());
+    CHECK(low.destination() == home);
     while (low.canRest()) low.tick();
     CHECK(low.dark() && low.player.health == 1);
 }

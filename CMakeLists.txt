@@ -60,7 +60,8 @@ add_custom_target(assets ALL
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/${src}/fonts" "$<TARGET_FILE_DIR:can-you-survive>/fonts")
 add_dependencies(can-you-survive assets)
 install(TARGETS can-you-survive RUNTIME DESTINATION . COMPONENT playable)
-install(DIRECTORY ${src}/graphics ${src}/fonts ${src}/audio DESTINATION . COMPONENT playable)
+install(DIRECTORY ${src}/graphics ${src}/fonts ${src}/audio DESTINATION . COMPONENT playable
+    PATTERN "black.png" EXCLUDE)
 install(FILES ${maps} LICENSE CREDITS.md docs/FTL.txt DESTINATION . COMPONENT playable)
 install(FILES "${sfml_SOURCE_DIR}/license.md" DESTINATION . RENAME SFML-license.md COMPONENT playable)
 

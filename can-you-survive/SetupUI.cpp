@@ -340,6 +340,10 @@ void Engine::status(gfx::RenderTarget& t)
         accent = Mint;
     } else if (pendingSleep) {
         task = "Arriving at shelter";
+    } else if (run.needsExtraFish()) {
+        task = "Catch a fish for stamina";
+        if (goal != here) task += "   /   " + bearing(here,goal);
+        accent = Sun;
     } else if (!run.familyFed()) {
         task = run.cubFed ? "Catch your meal" : "Feed your cub";
         if (run.choosingFish()) task = "Choose one fish for your cub";
@@ -365,6 +369,7 @@ void Engine::status(gfx::RenderTarget& t)
     if (resting) feedback = p.stamina ? "Release to stop" : "Using health   /   Release to stop";
     else if (feedback.empty()) {
         if (run.targetIndex() >= 0 && (!run.familyFed() || !run.shelter(here))) feedback = "R   Strike or move away";
+        else if (run.needsExtraFish()) feedback = "You need more stamina to last until night.";
         else if (run.carrying()) feedback = "Carrying your cub costs extra stamina";
         else if (!run.story() && run.familyFed() && p.fish && !p.meals) feedback = "Your meal is stored. Auto-eat at 25 stamina.";
         else if (!run.story() && run.familyFed() && run.shelterWillMelt()) feedback = "Safe tonight. This snow melts in spring.";
