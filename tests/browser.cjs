@@ -24,6 +24,8 @@ async function check(browser) {
 
   // Control the browser clock and read rendered text without exporting game internals.
   await page.addInitScript(() => {
+    // Keep the Story route reproducible when std::random_device seeds rival and fish placement.
+    Crypto.prototype.getRandomValues = bytes => bytes.fill(3);
     // Observe real buffer sources in the embedded player, including the score
     // continuing across footsteps and bites and the pause on focus loss.
     window.sounds = [];
@@ -77,6 +79,10 @@ async function check(browser) {
   await ready(game);
   const step = (count = 1) => game.evaluate(n => window.step(n), count);
   const press = async key => { await page.keyboard.press(key); return step(); };
+  const click = async (x, y) => {
+    await game.locator("#game").click({ position: { x, y } });
+    return step();
+  };
   assert.match(await step(), /Two bears/);
   await game.locator("#game").focus();
   const help = await press("3");
@@ -93,6 +99,8 @@ async function check(browser) {
   assert.match(await step(), /Unmute/);
   await press("m");
   assert.match(await press("Escape"), /Fullscreen/);
+  assert.match(await click(755, 510), /Sound off/);
+  assert.match(await click(755, 510), /Sound on/);
   assert.match(await press("m"), /Sound off/);
   assert.match(await press("m"), /Sound on/);
   await game.locator("#game").click({ position: { x: 700, y: 159 } });
@@ -196,6 +204,36 @@ async function check(browser) {
   assert.match(winter, /Stored +0/);
   assert.match(await press("e"), /Catch a fish for your cub first/);
   assert.match(await press("Space"), /Level .*XP .*[\s\S]*E +Eat/);
+  assert.match(await click(695, 346), /Two bears/);
+
+  // Follow the marked fish and cub using real key events, one step per tile.
+  const chapter = async route => {
+    for (const key of route) {
+      await page.keyboard.press(key);
+      await step(3);
+    }
+    await page.keyboard.down("q");
+    const result = await step(54);
+    await page.keyboard.up("q");
+    return result;
+  };
+  const firstWinter = async () => {
+    await press("1");
+    await press("Enter");
+    assert.match(await chapter("dddaaaaaasdddw"), /The Melt/);
+  };
+  await firstWinter();
+  assert.match(await click(741, 395), /Two bears/); // End of "Leave run".
+  await firstWinter();
+  assert.match(await click(520, 395), /Choose one fish/);
+  assert.match(await chapter("ddddassssss"), /What's Left/);
+  await press("Space");
+  assert.match(await chapter("dddddsssssaawwddaa"), /Enter to skip/);
+  await page.click("button");
+  assert.match(await step(120), /Enter to skip/);
+  assert.match(await click(400, 200), /Enter to skip/); // Refocus without skipping.
+  assert.match(await press("Enter"), /You both survived/);
+  assert.match(await click(248, 496), /Chapter 1 \/ 3/); // Start of "Enter".
   assert.deepEqual(errors, []);
 
   if (process.argv[3]) {

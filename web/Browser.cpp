@@ -34,6 +34,17 @@ struct Browser {
         dirty = true;
     }
     void pointer(double x, double y, bool click) {
+        using K = gfx::Keyboard;
+        auto hit = [&](int left, int right, int row) {
+            return x >= left && x <= right && std::abs(y - row) <= 42;
+        };
+        const auto page = engine.page;
+        if (click && (page == Engine::Page::Menu || page == Engine::Page::Story ||
+                      page == Engine::Page::Credits) && hit(1380,1880,1020)) {
+            engine.key(x < 1650 ? K::M : K::F);
+            dirty = true;
+            return;
+        }
         if (engine.page == Engine::Page::Menu) {
             if (x < 1080 || x > 1800) return;
             for (int i = 0; i < Engine::MenuItems; ++i) {
@@ -46,10 +57,6 @@ struct Browser {
             return;
         }
         if (!click) return;
-        using K = gfx::Keyboard;
-        auto hit = [&](int left, int right, int row) {
-            return x >= left && x <= right && std::abs(y - row) <= 42;
-        };
         if (engine.page != Engine::Page::Game) {
             if (engine.page == Engine::Page::Intro) {
                 if (hit(700,1030,843)) engine.key(K::Enter);
@@ -61,13 +68,14 @@ struct Browser {
             } else if (hit(700,1140,843)) engine.key(K::Escape);
         } else {
             const auto phase = engine.session->phase;
-            if (phase == Phase::Paused && hit(550,1370,693)) engine.key(x < 960 ? K::Space : K::Escape);
-            if (phase == Phase::Waking && hit(740,1450,790)) engine.key(x < 1060 ? K::Space : K::Escape);
-            if (engine.inEpilogue()) engine.key(K::Enter);
+            // Clicking back into the frame must not skip the closing scene.
+            if (engine.inEpilogue()) return;
+            if (phase == Phase::Paused && hit(470,1450,693)) engine.key(x < 960 ? K::Space : K::Escape);
+            else if (phase == Phase::Waking && hit(740,1540,790)) engine.key(x < 1130 ? K::Space : K::Escape);
             else if (phase == Phase::Lost && hit(260,1660,992))
                 engine.key(x < 830 ? K::Enter : x < 1280 ? K::Num1 : K::Escape);
-            else if (phase == Phase::Survived && hit(550,1380,992))
-                engine.key(x < 1020 ? K::Enter : K::Escape);
+            else if (phase == Phase::Survived && hit(430,1490,992))
+                engine.key(x < 1050 ? K::Enter : K::Escape);
         }
         dirty = true;
     }
